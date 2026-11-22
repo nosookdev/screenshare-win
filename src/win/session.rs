@@ -18,7 +18,10 @@ use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::DataExchange::*;
 use windows_sys::Win32::System::Memory::*;
 use windows_sys::Win32::UI::Controls::*;
-use windows_sys::Win32::UI::Input::Ime::ImmAssociateContext;
+use windows_sys::Win32::UI::Input::Ime::{
+    ImmAssociateContext, ImmGetContext, ImmReleaseContext, ImmSetCompositionWindow,
+    COMPOSITIONFORM,
+};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
@@ -145,6 +148,10 @@ struct Session {
     /// 눌린 키: 키 식별자 → 보낸 키심.
     pressed: HashMap<u32, u32>,
     wheel: (i32, i32),
+    /// 마지막 마우스 위치(클라이언트 좌표). 한글 조합 창을 여기에 띄운다.
+    mouse: (i32, i32),
+    /// 입력기가 넘긴 UTF-16 상위 대리 문자(다음 단위를 기다림).
+    high_surrogate: Option<u16>,
     // 커서
     shape: Option<CursorShape>,
     cursor: HCURSOR,
@@ -572,6 +579,7 @@ impl Session {
             return;
         }
         let (x, y) = point(lparam);
+        self.mouse = (x, y);
         self.pointer = self.remote_point(x, y);
         let (bit, down) = match msg {
             WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => (1u8, true),
@@ -675,7 +683,8 @@ impl Session {
         } else {
             match vk_code {
                 vk::HANGUL => {
-                    if self.settings.hangul_switches_input && !repeat {
+                    // 로컬 조합 방식에서는 한/영 키를 Windows 입력기가 처리한다.
+                    if !self.settings.local_ime && self.settings.hangul_switches_input && !repeat {
                         // Mac의 기본 입력 소스 전환 단축키.
                         self.send_combo(&[keysym::CONTROL_L, keysym::SPACE]);
                     }
@@ -716,6 +725,67 @@ impl Session {
                 let _ = self.writer.key(false, sym);
             }
         }
+    }
+
+    /// Windows 입력기가 완성한 글자(UTF-16 단위 하나)를 원격으로 보낸다.
+    fn on_ime_char(&mut self, unit: u16) {
+        if self.view_only {
+            return;
+        }
+        let c = match unit {
+            0xD800..=0xDBFF => {
+                self.high_surrogate = Some(unit);
+                return;
+            }
+            0xDC00..=0xDFFF => match self.high_surrogate.take() {
+                Some(high) => char::from_u32(
+                    0x1_0000 + ((high as u32 - 0xD800) << 10) + (unit as u32 - 0xDC00),
+                ),
+                None => None,
+            },
+            _ => {
+                self.high_surrogate = None;
+                char::from_u32(unit as u32)
+            }
+        };
+        let sym = match c {
+            Some('\r') | Some('\n') => Some(keysym::RETURN),
+            Some('\t') => Some(keysym::TAB),
+            Some(c) => char_keysym(c),
+            None => None,
+        };
+        let Some(sym) = sym else { return };
+        // 쌍자음 뒤처럼 Shift를 누른 채 앞 글자가 완성되는 경우가 있다.
+        // 완성된 글자에 Shift가 겹치지 않도록 잠깐 뗐다가 다시 누른다.
+        let shifts: Vec<u32> = self
+            .pressed
+            .values()
+            .copied()
+            .filter(|s| *s == keysym::SHIFT_L || *s == keysym::SHIFT_R)
+            .collect();
+        for s in &shifts {
+            let _ = self.writer.key(false, *s);
+        }
+        let _ = self.writer.key(true, sym);
+        let _ = self.writer.key(false, sym);
+        for s in &shifts {
+            let _ = self.writer.key(true, *s);
+        }
+    }
+
+    /// 조합 중인 글자를 보여 주는 입력기 창을 마우스 위치 근처에 둔다.
+    unsafe fn place_composition_window(&self) {
+        let himc = ImmGetContext(self.hwnd);
+        if himc.is_null() {
+            return;
+        }
+        let form = COMPOSITIONFORM {
+            dwStyle: 2, // CFS_POINT
+            ptCurrentPos: POINT { x: self.mouse.0 + 12, y: self.mouse.1 + 16 },
+            rcArea: zeroed(),
+        };
+        ImmSetCompositionWindow(himc, &form);
+        ImmReleaseContext(self.hwnd, himc);
     }
 
     // ───────────── 클립보드 ─────────────
@@ -944,6 +1014,15 @@ impl Session {
             // 제어 모드에서는 Alt가 메뉴를 열지 않게 하고, 문자 메시지는 버린다.
             WM_SYSCOMMAND if !self.view_only && (wparam & 0xFFF0) == SC_KEYMENU as usize => handled,
             WM_CHAR | WM_SYSCHAR | WM_DEADCHAR | WM_SYSDEADCHAR if !self.view_only => handled,
+            // 입력기가 완성한 글자. 여기서 처리하면 WM_CHAR로 다시 오지 않는다.
+            WM_IME_CHAR => {
+                self.on_ime_char(wparam as u16);
+                handled
+            }
+            WM_IME_STARTCOMPOSITION => {
+                self.place_composition_window();
+                (None, Deferred::None)
+            }
             WM_KILLFOCUS => {
                 self.release_all_keys();
                 handled
@@ -1217,6 +1296,7 @@ pub fn run(start: SessionStart, config: &mut Config, path: &Path) {
     register_class();
     let SessionStart { reader, writer, info, host_label } = start;
     let settings = config.settings.clone();
+    let settings_local_ime = settings.local_ime;
     let fb = reader.framebuffer();
     unsafe {
         let menu = build_menu();
@@ -1247,6 +1327,8 @@ pub fn run(start: SessionStart, config: &mut Config, path: &Path) {
             pointer: (0, 0),
             pressed: HashMap::new(),
             wheel: (0, 0),
+            mouse: (0, 0),
+            high_surrogate: None,
             shape: None,
             cursor: null_mut(),
             cursor_for: (0, 0),
@@ -1296,8 +1378,11 @@ pub fn run(start: SessionStart, config: &mut Config, path: &Path) {
             message_box(null_mut(), "세션 창을 만들지 못했습니다.", MB_OK | MB_ICONERROR);
             return;
         }
-        // 한글 입력기가 키를 가로채지 않게 한다(조합은 원격 Mac이 한다).
-        ImmAssociateContext(hwnd, null_mut());
+        // 기본값은 Windows 입력기로 한글을 조합해 완성된 글자를 보내는 방식이다.
+        // 끄면 입력기를 떼어 내고 글자 키를 자판 위치 그대로 보낸다.
+        if !settings_local_ime {
+            ImmAssociateContext(hwnd, null_mut());
+        }
         AddClipboardFormatListener(hwnd);
         let shared = Arc::new(Shared { pending: Mutex::new(Pending::default()), hwnd: hwnd as isize });
         {

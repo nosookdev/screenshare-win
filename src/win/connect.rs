@@ -392,7 +392,7 @@ pub fn show_settings(owner: HWND, settings: &mut Settings) -> bool {
     t.label("수정 키(&K):", 0xFFFF, 15, 91, 50, 8);
     t.combo(ID_MODIFIERS as u16, 68, 89, 167, 80);
     t.checkbox("Windows 키와 Alt+Tab을 원격 Mac으로 보내기(&W)", ID_GRAB as u16, 15, 109, 220, 10);
-    t.checkbox("한/영 키로 Mac 입력 소스 전환 (Control+Space 전송)(&I)", ID_HANGUL as u16, 15, 124, 220, 10);
+    t.checkbox("한글을 Windows 입력기로 조합해서 보내기 (권장)(&I)", ID_HANGUL as u16, 15, 124, 220, 10);
     t.group("기타", 7, 149, 236, 52);
     t.checkbox("클립보드 텍스트 자동 동기화(&C)", ID_CLIPBOARD as u16, 15, 163, 220, 10);
     t.checkbox("관찰 모드로 시작 (키보드·마우스를 보내지 않음)(&O)", ID_VIEW_ONLY as u16, 15, 178, 220, 10);
@@ -452,7 +452,7 @@ unsafe extern "system" fn settings_proc(dlg: HWND, msg: u32, wparam: WPARAM, lpa
             );
             dialog::set_checked(dlg, ID_FIT, s.fit_to_window);
             dialog::set_checked(dlg, ID_GRAB, s.grab_system_keys);
-            dialog::set_checked(dlg, ID_HANGUL, s.hangul_switches_input);
+            dialog::set_checked(dlg, ID_HANGUL, s.local_ime);
             dialog::set_checked(dlg, ID_CLIPBOARD, s.clipboard_sync);
             dialog::set_checked(dlg, ID_VIEW_ONLY, s.view_only);
             1
@@ -475,7 +475,7 @@ unsafe extern "system" fn settings_proc(dlg: HWND, msg: u32, wparam: WPARAM, lpa
                 });
                 s.fit_to_window = dialog::is_checked(dlg, ID_FIT);
                 s.grab_system_keys = dialog::is_checked(dlg, ID_GRAB);
-                s.hangul_switches_input = dialog::is_checked(dlg, ID_HANGUL);
+                s.local_ime = dialog::is_checked(dlg, ID_HANGUL);
                 s.clipboard_sync = dialog::is_checked(dlg, ID_CLIPBOARD);
                 s.view_only = dialog::is_checked(dlg, ID_VIEW_ONLY);
                 EndDialog(dlg, 1);

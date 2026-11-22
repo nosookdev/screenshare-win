@@ -10,6 +10,7 @@
 //!   move:x,y  ldown:x,y  lup:x,y  rdown:x,y  rup:x,y   마우스(클라이언트 좌표)
 //!   wheel:델타             휠
 //!   key:가상키(16진수)     키 누름+뗌      keydown:… / keyup:…
+//!   imechar:16진수         입력기가 완성한 글자 하나를 흉내
 //!   cmd:메뉴ID             메뉴 명령
 //!   click:컨트롤ID         대화 상자 버튼 누름
 //!   text:컨트롤ID=문자열   대화 상자 입력란 채움
@@ -173,6 +174,11 @@ fn main() {
                     SendMessageW(hwnd, WM_APP + 90, atom as WPARAM, 0);
                     GlobalDeleteAtom(atom);
                     println!("ishot {value}");
+                }
+                // 입력기가 완성한 글자(UTF-16 단위, 16진수)를 흉내 낸다.
+                "imechar" => {
+                    let unit = u32::from_str_radix(value, 16).unwrap();
+                    PostMessageW(hwnd, WM_IME_CHAR, unit as WPARAM, 1);
                 }
                 "cmd" | "click" => {
                     PostMessageW(hwnd, WM_COMMAND, value.parse::<usize>().unwrap(), 0);

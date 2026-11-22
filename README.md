@@ -38,10 +38,12 @@ macOS 기본 앱 `Screen Sharing.app`을 그대로 옮긴 것이 아닙니다. �
 | Alt | Command (기본값) |
 | Win | Option (기본값) |
 | Ctrl / Shift | Control / Shift |
-| 한/영 | Control+Space (입력 소스 전환) |
+| 한/영 | Windows 입력기의 한/영 전환 (Mac으로 보내지 않음) |
 
 - 설정에서 `Win → Command, Alt → Option`으로 바꿀 수 있습니다.
-- 한글은 Mac 쪽 입력기가 조합합니다. Windows 입력기 상태와 상관없이 글자 키는 자판 위치 기준으로 전달됩니다.
+- 한글은 **Windows 입력기**가 조합하고, 완성된 글자를 Mac으로 보냅니다. macOS 화면 공유 서버는 받은 글자 키를 Mac 입력기에 넘기지 않고 그대로 입력하기 때문에, Mac의 입력 소스를 한글로 바꿔도 영문만 들어갑니다. 그래서 Mac 쪽 입력 소스는 영문(ABC)으로 두고 Windows에서 한/영을 전환하세요.
+- 조합 중인 글자는 마우스 포인터 근처의 작은 입력기 창에 보이고, 글자가 완성되면 Mac에 입력됩니다(한 글자 늦게 나타납니다).
+- 영문 상태에서는 글자 키가 자판 위치 기준 영문자로 전달됩니다.
 - "Windows 키와 Alt+Tab을 Mac으로 보내기"를 켜면(기본값) 세션 창이 맨 앞일 때 Win 키, Alt+Tab, Alt+Esc, Ctrl+Esc를 Windows가 아닌 Mac으로 보냅니다. 이를 위해 저수준 키보드 후크를 쓰므로 일부 보안 프로그램이 경고할 수 있습니다. 싫다면 설정에서 끄세요.
 - CapsLock은 보내지 않고, Windows의 CapsLock 상태로 대소문자를 정합니다.
 
@@ -49,6 +51,7 @@ macOS 기본 앱 `Screen Sharing.app`을 그대로 옮긴 것이 아닙니다. �
 
 `%APPDATA%\ScreenShareWin\config.json`. 화면에 없는 고급 항목:
 
+- `local_ime`: 한글을 Windows 입력기로 조합(기본 `true`, 설정 창에도 있음). `false`면 입력기를 끄고 한/영 키를 Control+Space로 보내는 이전 방식.
 - `remote_cursor`: 원격 커서 모양을 로컬 커서로 표시(기본 `true`). 커서가 이상하면 `false`.
 - `keysym_command`, `keysym_option`: Mac이 Command/Option으로 해석하는 키 코드. 기본값은 Alt_L(65513)/Meta_L(65511).
 
@@ -91,7 +94,8 @@ cargo run --example mock_server -- 5999      # 인증 없는 시험용 서버(�
 
 **확인되지 않음**
 
-- 실제 Windows에서 사람이 직접 넣는 입력: 마우스 클릭·휠, 영문 입력, Alt+C/Alt+V가 Command로 동작하는지, 한/영 전환과 한글 입력, Windows 키 가로채기. (Wine에서는 창 메시지로만 확인함.)
+- 한글 입력: Windows 입력기가 완성한 글자를 유니코드 키 코드로 보내는 방식이며, macOS 서버가 이를 받아 입력하는지는 실제 Mac으로 확인 필요. (Mac 쪽 입력기를 쓰는 이전 방식은 실제 Mac에서 영문만 입력되는 것으로 확인되어 기본값에서 뺌.)
+- 실제 Windows에서 사람이 직접 넣는 입력: 마우스 클릭·휠, Alt+C/Alt+V가 Command로 동작하는지, Windows 키 가로채기. (Wine에서는 창 메시지로만 확인함.)
 - Command/Option 키 코드. macOS 서버가 Alt_L을 Command로, Meta_L을 Option으로 받는다는 가정이며, 다르면 `keysym_command`/`keysym_option`으로 조정.
 - 클립보드 동기화, 자격 증명 관리자 저장, 100%·150% 배율에서의 표시.
 - 실제 로그인에 쓰인 인증 유형이 30(계정)인지 2(VNC 암호)인지.

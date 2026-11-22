@@ -20,7 +20,11 @@ pub struct Settings {
     pub modifier_layout: String,
     /// Windows 키·Alt+Tab 등을 가로채 원격으로 보낸다.
     pub grab_system_keys: bool,
-    /// 한/영 키를 Control+Space로 보낸다.
+    /// 한글을 Windows 입력기로 조합해 완성된 글자를 보낸다.
+    /// macOS 화면 공유 서버는 받은 글자 키를 Mac 입력기에 넘기지 않고 그대로
+    /// 입력하므로, Mac 쪽 입력 소스를 한글로 바꿔도 영문만 들어간다.
+    pub local_ime: bool,
+    /// `local_ime`가 꺼져 있을 때 한/영 키를 Control+Space로 보낸다(고급).
     pub hangul_switches_input: bool,
     /// 원격 화면을 창 크기에 맞춘다.
     pub fit_to_window: bool,
@@ -43,6 +47,7 @@ impl Default for Settings {
             encodings: "auto".into(),
             modifier_layout: "alt_command".into(),
             grab_system_keys: true,
+            local_ime: true,
             hangul_switches_input: true,
             fit_to_window: true,
             clipboard_sync: true,
