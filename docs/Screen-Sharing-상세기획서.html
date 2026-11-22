@@ -144,7 +144,7 @@ bool SSAppController::applicationShouldTerminateAfterLastWindowClosed_
   undefined *puVar2;
   ID IVar3;
   undefined2 local_40 [8];
-  
+
   IVar3 = param_1;
   _ardlog_should_oslog();
   if (((int)IVar3 != 0) &amp;&amp;
@@ -192,7 +192,7 @@ ID SSURLHandler::performDefaultImplementation(ID param_1,SEL param_2)
   bool bVar5;
   undefined4 local_50;
   ID local_4c;
-  
+
   IVar2 = SessionControllerManager::sharedManager((ID)PTR_SessionControllerManager_100107e50);
   SessionControllerManager::setAppWasLaunchedOnDemand_(IVar2,1);
   IVar2 = objc_stub::appleEvent(param_1);
@@ -243,7 +243,7 @@ bool SessionWindowController::canUseReferenceHDRMode(ID param_1,SEL param_2)
 {
   bool bVar1;
   ID IVar2;
-  
+
   IVar2 = sessionView(param_1);
   IVar2 = objc_stub::isConnected(IVar2);
   if (((int)IVar2 == 0) || (bVar1 = paused(param_1), (bVar1 &amp; 1) != 0)) {
@@ -274,7 +274,7 @@ void SessionWindowController::sessionDidFinishConnecting(ID param_1,SEL param_2)
   ID IVar4;
   undefined *puVar5;
   undefined2 local_50 [8];
-  
+
   IVar3 = sessionView(param_1);
   IVar3 = objc_stub::session(IVar3);
   IVar3 = objc_stub::connectionOptions(IVar3);
@@ -397,7 +397,7 @@ void SessionWindowController::toggleIsAutoPasteboardEnabledClicked_
   ID IVar2;
   ID self;
   ulong unaff_x30;
-  
+
   IVar2 = sessionView(param_1);
   IVar2 = objc_stub::shouldSharePasteboard(IVar2);
   self = sessionView(param_1);
