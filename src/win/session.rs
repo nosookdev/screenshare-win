@@ -1011,13 +1011,6 @@ unsafe fn toggle_fullscreen(cell: &RefCell<Session>, hwnd: HWND) {
         (s.fullscreen, s.menu, s.restore)
     };
     if enter {
-        if !FULLSCREEN_HINT_SHOWN.swap(true, Ordering::Relaxed) {
-            message_box(
-                hwnd,
-                "전체 화면을 끝내려면 Ctrl+Alt+Enter를 누르세요.",
-                MB_OK | MB_ICONINFORMATION,
-            );
-        }
         let mut mi: MONITORINFO = zeroed();
         mi.cbSize = size_of::<MONITORINFO>() as u32;
         GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut mi);
@@ -1047,9 +1040,20 @@ unsafe fn toggle_fullscreen(cell: &RefCell<Session>, hwnd: HWND) {
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED,
         );
     }
-    let mut s = cell.borrow_mut();
-    s.update_menu();
-    s.relayout();
+    {
+        let mut s = cell.borrow_mut();
+        s.update_menu();
+        s.relayout();
+    }
+    // 안내는 전환을 모두 끝낸 뒤에 띄운다. 상자가 떠 있는 동안 전환 명령이
+    // 또 들어와도 창 상태와 `fullscreen` 값이 어긋나지 않게 하기 위해서다.
+    if enter && !FULLSCREEN_HINT_SHOWN.swap(true, Ordering::Relaxed) {
+        message_box(
+            hwnd,
+            "전체 화면을 끝내려면 Ctrl+Alt+Enter를 누르세요.",
+            MB_OK | MB_ICONINFORMATION,
+        );
+    }
 }
 
 unsafe fn run_deferred(cell: &RefCell<Session>, hwnd: HWND, deferred: Deferred) {
