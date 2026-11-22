@@ -96,10 +96,10 @@ fn remote_spec(remote: &Remote, path: &str, quote: bool) -> String {
     }
 }
 
-fn common_args(remote: &Remote) -> Vec<String> {
+/// `keep_dates`: 원본의 수정한 날짜를 그대로 둘지(`-p`).
+fn common_args(remote: &Remote, keep_dates: bool) -> Vec<String> {
     let mut a: Vec<String> = [
         "-r",
-        "-p",
         // 처음 보는 Mac의 키는 받아 적고, 전에 본 것과 다르면 거부한다.
         "-o",
         "StrictHostKeyChecking=accept-new",
@@ -113,6 +113,9 @@ fn common_args(remote: &Remote) -> Vec<String> {
     .iter()
     .map(|s| s.to_string())
     .collect();
+    if keep_dates {
+        a.push("-p".into());
+    }
     a.push("-P".into());
     a.push(remote.port.to_string());
     if !remote.user.is_empty() {
@@ -154,7 +157,8 @@ pub const READ_CLIPBOARD_COMMAND: &str = "env LC_CTYPE=UTF-8 pbpaste";
 
 /// 로컬 파일·폴더를 Mac의 `dir`(홈 기준 상대 경로 또는 절대 경로)로 올리는 scp 인자.
 pub fn upload_args(remote: &Remote, files: &[String], dir: &str, quote: bool) -> Vec<String> {
-    let mut a = common_args(remote);
+    // 보낼 때는 원본의 수정한 날짜를 유지한다.
+    let mut a = common_args(remote, true);
     a.push("--".into());
     a.extend(files.iter().cloned());
     let dir = dir.trim().trim_end_matches('/');
@@ -164,8 +168,17 @@ pub fn upload_args(remote: &Remote, files: &[String], dir: &str, quote: bool) ->
 }
 
 /// Mac의 절대 경로들을 로컬 폴더 `dest`로 내려받는 scp 인자.
-pub fn download_args(remote: &Remote, paths: &[String], dest: &str, quote: bool) -> Vec<String> {
-    let mut a = common_args(remote);
+///
+/// `keep_dates`가 꺼져 있으면 받은 파일의 수정한 날짜가 받은 시각이 된다. Windows의
+/// 다운로드 폴더는 보통 날짜순으로 보므로, 그래야 방금 받은 파일이 맨 위에 보인다.
+pub fn download_args(
+    remote: &Remote,
+    paths: &[String],
+    dest: &str,
+    quote: bool,
+    keep_dates: bool,
+) -> Vec<String> {
+    let mut a = common_args(remote, keep_dates);
     a.push("--".into());
     a.extend(paths.iter().map(|p| remote_spec(remote, p, quote)));
     a.push(dest.to_string());
@@ -247,6 +260,7 @@ mod tests {
         let files = vec!["C:\\Users\\me\\보고서 (1).pdf".to_string(), "D:\\사진".to_string()];
         let a = upload_args(&mac(), &files, "Downloads", false);
         assert_eq!(a.last().unwrap(), "192.168.0.5:Downloads/");
+        assert!(a.contains(&"-p".to_string()));
         let sep = a.iter().position(|x| x == "--").unwrap();
         assert_eq!(&a[sep + 1..sep + 3], &files[..]);
         assert!(a.windows(2).any(|w| w[0] == "-o" && w[1] == "User=kim"));
@@ -313,14 +327,17 @@ mod tests {
     #[test]
     fn download_arguments() {
         let paths = vec!["/Users/kim/Desktop/a b.txt".to_string(), "/tmp/it's".to_string()];
-        let new = download_args(&mac(), &paths, "C:\\Users\\me\\Downloads", false);
+        let new = download_args(&mac(), &paths, "C:\\Users\\me\\Downloads", false, false);
         assert_eq!(new[new.len() - 3], "192.168.0.5:/Users/kim/Desktop/a b.txt");
         assert_eq!(new.last().unwrap(), "C:\\Users\\me\\Downloads");
-        let old = download_args(&mac(), &paths, "C:\\d", true);
+        // 받은 파일은 기본적으로 받은 시각을 갖고, 설정하면 원본 날짜를 유지한다.
+        assert!(!new.contains(&"-p".to_string()));
+        let old = download_args(&mac(), &paths, "C:\\d", true, true);
         assert_eq!(old[old.len() - 3], "192.168.0.5:'/Users/kim/Desktop/a b.txt'");
+        assert!(old.contains(&"-p".to_string()));
         assert_eq!(old[old.len() - 2], "192.168.0.5:'/tmp/it'\\''s'");
         let v6 = Remote { host: "fe80::1".into(), port: 2222, user: String::new() };
-        let a = download_args(&v6, &paths[..1], "C:\\d", false);
+        let a = download_args(&v6, &paths[..1], "C:\\d", false, false);
         assert_eq!(a[a.len() - 2], "[fe80::1]:/Users/kim/Desktop/a b.txt");
         assert!(!a.iter().any(|x| x.starts_with("User=")));
         assert!(a.windows(2).any(|w| w[0] == "-P" && w[1] == "2222"));

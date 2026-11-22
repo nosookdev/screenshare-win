@@ -34,6 +34,8 @@ pub struct Request {
     pub job: Job,
     /// 올릴 때 받을 Mac 폴더(홈 기준 상대 경로 또는 절대 경로).
     pub upload_dir: String,
+    /// 받은 파일에 원본의 수정한 날짜를 유지할지.
+    pub keep_dates: bool,
 }
 
 /// 파일 전송 기록 파일. 실패 원인을 나중에 확인할 수 있게 실행한 명령과 결과를 적는다.
@@ -207,7 +209,7 @@ fn run_inner(req: &Request) -> Result<String, String> {
             std::fs::create_dir_all(&dest).map_err(|e| format!("받을 폴더를 만들 수 없습니다: {e}"))?;
             let dest = dest.to_string_lossy().to_string();
             (
-                download_args(&req.remote, paths, &dest, quote),
+                download_args(&req.remote, paths, &dest, quote, req.keep_dates),
                 format!("{}개 항목을 {}에 받았습니다", paths.len(), dest),
             )
         }

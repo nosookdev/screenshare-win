@@ -1131,6 +1131,7 @@ impl Session {
             password: self.password.clone(),
             job,
             upload_dir: self.settings.upload_folder.clone(),
+            keep_dates: self.settings.download_keep_dates,
         };
         let hwnd = self.hwnd as isize;
         thread::spawn(move || {

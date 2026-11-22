@@ -86,6 +86,7 @@ Mac의 **원격 로그인**(SSH)과 Windows에 기본으로 들어 있는 OpenSS
 
 - `local_ime`: 한글을 Windows 입력기로 조합(기본 `true`, 설정 창에도 있음). `false`면 입력기를 끄고 한/영 키를 Control+Space로 보내는 이전 방식.
 - `wheel_speed`: 휠 한 칸에 보낼 스크롤 횟수(1~50, 기본 5). 설정 창의 "휠 속도"가 2/5/10/20/40 중에서 고르며, 그 사이 값을 쓰려면 여기에 직접 적습니다.
+- `download_keep_dates`: Mac에서 받은 파일에 원본의 수정한 날짜를 유지(기본 `false`. 받은 시각으로 저장되어 날짜순으로 정렬된 다운로드 폴더의 맨 위에 보임). 보낼 때는 항상 원본 날짜를 유지합니다.
 - `upload_folder`: 보낸 파일을 받을 Mac 폴더(기본 `Downloads`, 홈 폴더 기준). `ssh_port`: SSH 포트(기본 22). `ssh_user`: 파일 전송에 쓸 계정의 짧은 이름(비우면 로그인한 이름).
 - `remote_cursor`: 원격 커서 모양을 로컬 커서로 표시(기본 `true`). 커서가 이상하면 `false`.
 - `keysym_command`, `keysym_option`: Mac이 Command/Option으로 해석하는 키 코드. 기본값은 Alt_L(65513)/Meta_L(65511).

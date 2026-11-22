@@ -35,6 +35,8 @@ pub struct Settings {
     pub wheel_speed: u32,
     /// 파일을 보낼 때 받을 Mac 폴더. 홈 폴더 기준 상대 경로 또는 절대 경로(고급).
     pub upload_folder: String,
+    /// Mac에서 받은 파일에 원본의 수정한 날짜를 유지한다. 끄면 받은 시각이 된다(고급).
+    pub download_keep_dates: bool,
     /// 파일 전송에 쓰는 SSH 포트(고급).
     pub ssh_port: u16,
     /// 파일 전송에 쓸 Mac 계정의 짧은 이름. 비우면 화면 공유 로그인 이름을 쓴다(고급).
@@ -62,6 +64,7 @@ impl Default for Settings {
             view_only: false,
             wheel_speed: 5,
             upload_folder: "Downloads".into(),
+            download_keep_dates: false,
             ssh_port: 22,
             ssh_user: String::new(),
             remote_cursor: true,
