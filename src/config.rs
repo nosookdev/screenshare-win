@@ -31,6 +31,8 @@ pub struct Settings {
     pub clipboard_sync: bool,
     /// 관찰 모드로 시작한다.
     pub view_only: bool,
+    /// 휠 한 칸에 보낼 스크롤 횟수(1~50). Mac은 한 번에 조금씩만 움직이므로 여러 번 보낸다.
+    pub wheel_speed: u32,
     /// 원격 커서 모양을 받아 로컬 커서로 표시한다(고급). 커서가 이상하면 끈다.
     pub remote_cursor: bool,
     /// 서버가 Command로 해석하는 키심(고급).
@@ -52,6 +54,7 @@ impl Default for Settings {
             fit_to_window: true,
             clipboard_sync: true,
             view_only: false,
+            wheel_speed: 5,
             remote_cursor: true,
             keysym_command: mac.command,
             keysym_option: mac.option,
@@ -105,6 +108,11 @@ impl Settings {
             ModifierLayout::WinIsCommand => "win_command",
         }
         .into();
+    }
+
+    /// 휠 한 칸(델타 120)에 보낼 스크롤 횟수.
+    pub fn wheel_steps(&self) -> i32 {
+        self.wheel_speed.clamp(1, 50) as i32
     }
 
     pub fn mac_modifiers(&self) -> MacModifiers {

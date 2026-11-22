@@ -620,8 +620,15 @@ impl Session {
         if self.view_only {
             return;
         }
+        // 휠 한 칸(델타 120)을 설정한 횟수만큼의 스크롤로 바꾼다. 나머지는 모아 두므로
+        // 터치패드나 고해상도 휠의 작은 델타도 그만큼 비례해서 움직인다.
+        let speed = self.settings.wheel_steps();
         let acc = if horizontal { &mut self.wheel.1 } else { &mut self.wheel.0 };
-        *acc += delta;
+        // 방향이 바뀌면 반대쪽으로 모아 둔 나머지는 버린다.
+        if (*acc > 0) != (delta > 0) {
+            *acc = 0;
+        }
+        *acc += delta * speed;
         let steps = *acc / 120;
         *acc -= steps * 120;
         // 버튼 4/5 = 위/아래, 6/7 = 왼쪽/오른쪽.
@@ -631,7 +638,7 @@ impl Session {
             (true, false) => 1 << 5,
             (true, true) => 1 << 6,
         };
-        for _ in 0..steps.unsigned_abs().min(20) {
+        for _ in 0..steps.unsigned_abs().min(100) {
             let _ = self.writer.pointer(self.buttons | bit, self.pointer.0, self.pointer.1);
             let _ = self.writer.pointer(self.buttons, self.pointer.0, self.pointer.1);
         }

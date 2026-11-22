@@ -26,7 +26,7 @@ macOS 기본 앱 `Screen Sharing.app`을 그대로 옮긴 것이 아닙니다. �
 | 화면 | ZRLE·Zlib·Hextile·RRE·CopyRect·Raw, 원격 해상도 변경 추종 |
 | 보기 | 창 크기에 맞춤(영역 평균 축소) / 실제 크기(스크롤) / 전체 화면(`Ctrl+Alt+Enter`) |
 | 품질 | 풀 컬러 / 16비트 / 256색, 압축 없는 호환 모드 |
-| 입력 | 키보드, 마우스 3버튼, 세로·가로 휠 |
+| 입력 | 키보드, 마우스 3버튼, 세로·가로 휠(속도 조절) |
 | 모드 | 제어 모드 / 관찰 모드(입력을 보내지 않음) |
 | 클립보드 | 텍스트 자동 동기화(UTF-8), 직접 보내기, 키 입력으로 보내기 |
 | 키 보내기 | Spotlight, 앱 전환, Mission Control, 입력 소스 전환, 강제 종료, 화면 잠금 |
@@ -52,6 +52,7 @@ macOS 기본 앱 `Screen Sharing.app`을 그대로 옮긴 것이 아닙니다. �
 `%APPDATA%\ScreenShareWin\config.json`. 화면에 없는 고급 항목:
 
 - `local_ime`: 한글을 Windows 입력기로 조합(기본 `true`, 설정 창에도 있음). `false`면 입력기를 끄고 한/영 키를 Control+Space로 보내는 이전 방식.
+- `wheel_speed`: 휠 한 칸에 보낼 스크롤 횟수(1~50, 기본 5). 설정 창의 "휠 속도"가 2/5/10/20/40 중에서 고르며, 그 사이 값을 쓰려면 여기에 직접 적습니다.
 - `remote_cursor`: 원격 커서 모양을 로컬 커서로 표시(기본 `true`). 커서가 이상하면 `false`.
 - `keysym_command`, `keysym_option`: Mac이 Command/Option으로 해석하는 키 코드. 기본값은 Alt_L(65513)/Meta_L(65511).
 

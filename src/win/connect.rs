@@ -378,27 +378,39 @@ const ID_GRAB: i32 = 205;
 const ID_HANGUL: i32 = 206;
 const ID_CLIPBOARD: i32 = 207;
 const ID_VIEW_ONLY: i32 = 208;
+const ID_WHEEL: i32 = 209;
+
+/// 설정 창의 휠 속도 목록: (표시 이름, 휠 한 칸에 보낼 스크롤 횟수).
+const WHEEL_SPEEDS: [(&str, u32); 5] = [
+    ("느리게", 2),
+    ("보통", 5),
+    ("빠르게", 10),
+    ("매우 빠르게", 20),
+    ("가장 빠르게", 40),
+];
 
 /// 설정 창을 띄운다. 확인을 누르면 `settings`를 고치고 true.
 pub fn show_settings(owner: HWND, settings: &mut Settings) -> bool {
-    let mut t = DialogTemplate::new("설정", 250, 232, false);
+    let mut t = DialogTemplate::new("설정", 250, 249, false);
     t.group("화면", 7, 5, 236, 66);
     t.label("품질(&Q):", 0xFFFF, 15, 20, 50, 8);
     t.combo(ID_QUALITY as u16, 68, 18, 167, 80);
     t.label("전송 방식(&E):", 0xFFFF, 15, 37, 50, 8);
     t.combo(ID_ENCODING as u16, 68, 35, 167, 80);
     t.checkbox("원격 화면을 창 크기에 맞추기(&F)", ID_FIT as u16, 15, 54, 220, 10);
-    t.group("키보드", 7, 76, 236, 68);
+    t.group("키보드와 마우스", 7, 76, 236, 85);
     t.label("수정 키(&K):", 0xFFFF, 15, 91, 50, 8);
     t.combo(ID_MODIFIERS as u16, 68, 89, 167, 80);
     t.checkbox("Windows 키와 Alt+Tab을 원격 Mac으로 보내기(&W)", ID_GRAB as u16, 15, 109, 220, 10);
     t.checkbox("한글을 Windows 입력기로 조합해서 보내기 (권장)(&I)", ID_HANGUL as u16, 15, 124, 220, 10);
-    t.group("기타", 7, 149, 236, 52);
-    t.checkbox("클립보드 텍스트 자동 동기화(&C)", ID_CLIPBOARD as u16, 15, 163, 220, 10);
-    t.checkbox("관찰 모드로 시작 (키보드·마우스를 보내지 않음)(&O)", ID_VIEW_ONLY as u16, 15, 178, 220, 10);
-    t.text(&format!("버전 {}", super::APP_VERSION), 0xFFFF, 9, 214, 120, 8);
-    t.button("확인", IDOK as u16, 139, 211, 50, 14, true);
-    t.button("취소", IDCANCEL as u16, 193, 211, 50, 14, false);
+    t.label("휠 속도(&H):", 0xFFFF, 15, 142, 50, 8);
+    t.combo(ID_WHEEL as u16, 68, 140, 167, 90);
+    t.group("기타", 7, 166, 236, 52);
+    t.checkbox("클립보드 텍스트 자동 동기화(&C)", ID_CLIPBOARD as u16, 15, 180, 220, 10);
+    t.checkbox("관찰 모드로 시작 (키보드·마우스를 보내지 않음)(&O)", ID_VIEW_ONLY as u16, 15, 195, 220, 10);
+    t.text(&format!("버전 {}", super::APP_VERSION), 0xFFFF, 9, 231, 120, 8);
+    t.button("확인", IDOK as u16, 139, 228, 50, 14, true);
+    t.button("취소", IDCANCEL as u16, 193, 228, 50, 14, false);
     unsafe {
         DialogBoxIndirectParamW(
             hinstance(),
@@ -454,6 +466,15 @@ unsafe extern "system" fn settings_proc(dlg: HWND, msg: u32, wparam: WPARAM, lpa
             dialog::set_checked(dlg, ID_FIT, s.fit_to_window);
             dialog::set_checked(dlg, ID_GRAB, s.grab_system_keys);
             dialog::set_checked(dlg, ID_HANGUL, s.local_ime);
+            // 목록에 없는 값(설정 파일에서 직접 고친 경우)은 가장 가까운 항목을 고른다.
+            let names: Vec<&str> = WHEEL_SPEEDS.iter().map(|(n, _)| *n).collect();
+            let nearest = WHEEL_SPEEDS
+                .iter()
+                .enumerate()
+                .min_by_key(|(_, (_, v))| v.abs_diff(s.wheel_speed))
+                .map(|(i, _)| i)
+                .unwrap_or(1);
+            add_items(dlg, ID_WHEEL, &names, nearest);
             dialog::set_checked(dlg, ID_CLIPBOARD, s.clipboard_sync);
             dialog::set_checked(dlg, ID_VIEW_ONLY, s.view_only);
             1
@@ -477,6 +498,17 @@ unsafe extern "system" fn settings_proc(dlg: HWND, msg: u32, wparam: WPARAM, lpa
                 s.fit_to_window = dialog::is_checked(dlg, ID_FIT);
                 s.grab_system_keys = dialog::is_checked(dlg, ID_GRAB);
                 s.local_ime = dialog::is_checked(dlg, ID_HANGUL);
+                let picked = dialog::send(dlg, ID_WHEEL, CB_GETCURSEL, 0, 0);
+                if let Some((_, v)) = WHEEL_SPEEDS.get(picked.max(0) as usize) {
+                    // 고른 항목이 기존 값과 같은 구간이면 직접 적어 둔 값을 건드리지 않는다.
+                    let current = WHEEL_SPEEDS
+                        .iter()
+                        .min_by_key(|(_, w)| w.abs_diff(s.wheel_speed))
+                        .map(|(_, w)| *w);
+                    if current != Some(*v) {
+                        s.wheel_speed = *v;
+                    }
+                }
                 s.clipboard_sync = dialog::is_checked(dlg, ID_CLIPBOARD);
                 s.view_only = dialog::is_checked(dlg, ID_VIEW_ONLY);
                 EndDialog(dlg, 1);
