@@ -13,6 +13,7 @@
 //!   key:가상키(16진수)     키 누름+뗌      keydown:… / keyup:…
 //!   imechar:16진수         입력기가 완성한 글자 하나를 흉내
 //!   rawdown:가상키,스캔    가상 키와 스캔 코드를 직접 지정(16진수). rawup:… 도 같음
+//!   hookkey:가상키,스캔,뗌  가로챈 키(Win 등) 알림을 흉내(16진수, 뗌은 0/1)
 //!   cmd:메뉴ID             메뉴 명령
 //!   click:컨트롤ID         대화 상자 버튼 누름
 //!   text:컨트롤ID=문자열   대화 상자 입력란 채움
@@ -201,6 +202,13 @@ fn main() {
                     } else {
                         PostMessageW(hwnd, WM_KEYUP, vk as WPARAM, down | (3 << 30));
                     }
+                }
+                // 가로챈 키 알림을 흉내 낸다. hookkey:가상키,스캔코드,뗌여부(0/1) (16진수)
+                "hookkey" => {
+                    let parts: Vec<u32> =
+                        value.split(',').map(|p| u32::from_str_radix(p, 16).unwrap()).collect();
+                    let packed = (parts[1] & 0xFF) | (parts[2] << 31);
+                    PostMessageW(hwnd, WM_APP + 20, parts[0] as WPARAM, packed as LPARAM);
                 }
                 "cmd" | "click" => {
                     PostMessageW(hwnd, WM_COMMAND, value.parse::<usize>().unwrap(), 0);

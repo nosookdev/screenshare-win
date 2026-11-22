@@ -754,7 +754,10 @@ impl Session {
         let layout = self.settings.modifier_layout();
         let mac = self.settings.mac_modifiers();
         let sym = if let Some(m) = modifier_keysym(side, layout, mac) {
-            if repeat && self.pressed.contains_key(&id) {
+            // 이미 눌린 수정 키는 다시 보내지 않는다. 가로챈 Win 키는 누르고 있는 동안
+            // 자동 반복이 "반복 아님"으로 들어오므로 반복 표시만 믿으면 안 된다.
+            // (Mac은 수정 키의 연속 누름을 "두 번 누르기" 단축키로 받아들일 수 있다.)
+            if self.pressed.contains_key(&id) {
                 return Deferred::None;
             }
             m
