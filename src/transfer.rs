@@ -66,6 +66,36 @@ fn common_args(remote: &Remote) -> Vec<String> {
     a
 }
 
+/// Mac에서 명령 하나를 실행하는 ssh 인자. (ssh는 포트 옵션이 소문자 `-p`다.)
+pub fn ssh_args(remote: &Remote, command: &str) -> Vec<String> {
+    let mut a: Vec<String> = [
+        "-T",
+        "-o",
+        "StrictHostKeyChecking=accept-new",
+        "-o",
+        "PreferredAuthentications=publickey,password,keyboard-interactive",
+        "-o",
+        "NumberOfPasswordPrompts=1",
+        "-o",
+        "ConnectTimeout=10",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    a.push("-p".into());
+    a.push(remote.port.to_string());
+    if !remote.user.is_empty() {
+        a.push("-o".into());
+        a.push(format!("User={}", remote.user));
+    }
+    a.push(remote.host.clone());
+    a.push(command.to_string());
+    a
+}
+
+/// Mac 클립보드의 글자를 UTF-8로 내놓는 명령. 한글 경로가 깨지지 않게 문자 집합을 지정한다.
+pub const READ_CLIPBOARD_COMMAND: &str = "env LC_CTYPE=UTF-8 pbpaste";
+
 /// 로컬 파일·폴더를 Mac의 `dir`(홈 기준 상대 경로 또는 절대 경로)로 올리는 scp 인자.
 pub fn upload_args(remote: &Remote, files: &[String], dir: &str, quote: bool) -> Vec<String> {
     let mut a = common_args(remote);
@@ -172,6 +202,15 @@ mod tests {
         let new = upload_args(&mac(), &files, "/Volumes/My Disk/in/", false);
         assert_eq!(new.last().unwrap(), "192.168.0.5:/Volumes/My Disk/in/");
         assert_eq!(upload_args(&mac(), &files, "", false).last().unwrap(), "192.168.0.5:./");
+    }
+
+    #[test]
+    fn ssh_arguments() {
+        let a = ssh_args(&mac(), READ_CLIPBOARD_COMMAND);
+        assert_eq!(&a[a.len() - 2..], &["192.168.0.5".to_string(), "env LC_CTYPE=UTF-8 pbpaste".to_string()]);
+        assert!(a.windows(2).any(|w| w[0] == "-p" && w[1] == "22"));
+        assert!(!a.contains(&"-P".to_string()));
+        assert!(a.windows(2).any(|w| w[0] == "-o" && w[1] == "User=kim"));
     }
 
     #[test]

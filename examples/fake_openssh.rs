@@ -41,6 +41,13 @@ fn main() {
             ask(&helper, "Are you sure you want to continue connecting (yes/no/[fingerprint])? ")
         ));
     }
+    if args.iter().any(|a| a.contains("pbpaste")) {
+        // 실제 Mac의 pbpaste처럼 클립보드 글자를 표준 출력으로 낸다.
+        let text = std::env::var("FAKE_PBPASTE")
+            .unwrap_or_else(|_| "/Users/kim/Documents/회의록 11월.docx".into());
+        print!("{text}");
+        log.push_str("PBPASTE 응답함\n");
+    }
     log.push_str("END\n");
     if let Ok(path) = std::env::var("FAKE_OPENSSH_LOG") {
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {

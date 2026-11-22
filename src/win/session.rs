@@ -198,6 +198,8 @@ struct Session {
     status: Option<String>,
     /// "선택한 항목 가져오기"를 눌러 Mac이 경로를 보내오길 기다리는 중.
     fetch_pending: bool,
+    /// 기다리는 동안 지난 타이머 횟수.
+    fetch_ticks: u32,
 }
 
 fn lock_fb(fb: &Mutex<Framebuffer>) -> MutexGuard<'_, Framebuffer> {
@@ -1096,6 +1098,7 @@ impl Session {
         }
         let count = match &job {
             Job::Upload(v) | Job::Download(v) => v.len(),
+            Job::DownloadFromClipboard => 1,
         };
         if count == 0 {
             return Deferred::None;
@@ -1105,6 +1108,7 @@ impl Session {
         self.status = Some(match &job {
             Job::Upload(_) => format!("Mac으로 {count}개 항목 보내는 중…"),
             Job::Download(_) => format!("Mac에서 {count}개 항목 받는 중…"),
+            Job::DownloadFromClipboard => "Mac에서 선택한 항목 받는 중…".to_string(),
         });
         self.update_title();
         let request = files::Request {
@@ -1149,8 +1153,9 @@ impl Session {
         }
         let mac = self.settings.mac_modifiers();
         self.fetch_pending = true;
+        self.fetch_ticks = 0;
         self.send_combo(&[mac.option, mac.command, 'c' as u32]);
-        SetTimer(self.hwnd, TIMER_FETCH, 4_000, None);
+        SetTimer(self.hwnd, TIMER_FETCH, 250, None);
         KillTimer(self.hwnd, TIMER_STATUS);
         self.status = Some("Mac에서 선택한 항목 확인 중…".into());
         self.update_title();
@@ -1158,24 +1163,37 @@ impl Session {
     }
 
     unsafe fn on_timer(&mut self, id: usize) -> Deferred {
-        KillTimer(self.hwnd, id);
         match id {
             TIMER_STATUS => {
+                KillTimer(self.hwnd, id);
                 if !self.transfer_busy && !self.fetch_pending {
                     self.status = None;
                     self.update_title();
                 }
                 Deferred::None
             }
-            TIMER_FETCH if self.fetch_pending => {
+            TIMER_FETCH => {
+                if !self.fetch_pending {
+                    KillTimer(self.hwnd, id);
+                    return Deferred::None;
+                }
+                self.fetch_ticks += 1;
+                if self.fetch_ticks < 10 {
+                    // 서버가 입력이 있을 때에야 클립보드를 보내는 경우에 대비해
+                    // 포인터 위치를 다시 알린다(움직이지는 않는다).
+                    let _ = self.writer.pointer(self.buttons, self.pointer.0, self.pointer.1);
+                    return Deferred::None;
+                }
+                // 화면 공유 쪽으로는 경로가 오지 않았다. 복사 자체는 됐을 수 있으므로
+                // SSH로 Mac 클립보드를 직접 읽어서 받는다.
+                KillTimer(self.hwnd, id);
                 self.fetch_pending = false;
-                self.status = None;
-                self.update_title();
-                Deferred::Notice(
-                    "Mac에서 선택한 항목의 경로를 받지 못했습니다.\nMac의 Finder에서 파일이나 폴더를 선택했는지 확인한 뒤 다시 시도하세요.".into(),
-                )
+                self.start_transfer(Job::DownloadFromClipboard)
             }
-            _ => Deferred::None,
+            _ => {
+                KillTimer(self.hwnd, id);
+                Deferred::None
+            }
         }
     }
 
@@ -1673,6 +1691,7 @@ pub fn run(start: SessionStart, config: &mut Config, path: &Path) {
             transfer_busy: false,
             status: None,
             fetch_pending: false,
+            fetch_ticks: 0,
         }));
 
         // 처음 창 크기: 작업 영역의 85% 안에서 원격 화면 비율에 맞춘다.

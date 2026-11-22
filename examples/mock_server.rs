@@ -234,11 +234,15 @@ fn serve(mut s: TcpStream, w: usize, h: usize) -> std::io::Result<()> {
                 if sym == 0x63 && m[0] != 0 && command_down {
                     let text = std::env::var("MOCK_COPY_TEXT")
                         .unwrap_or_else(|_| "/Users/kim/Desktop/보고서 최종.pdf\n/Users/kim/사진".into());
-                    let mut msg = vec![3u8, 0, 0, 0];
-                    msg.extend_from_slice(&(text.len() as u32).to_be_bytes());
-                    msg.extend_from_slice(text.as_bytes());
-                    s.write_all(&msg)?;
-                    println!("클립보드 보냄: {text:?}");
+                    if text.is_empty() {
+                        println!("클립보드 보내지 않음(MOCK_COPY_TEXT가 빔)");
+                    } else {
+                        let mut msg = vec![3u8, 0, 0, 0];
+                        msg.extend_from_slice(&(text.len() as u32).to_be_bytes());
+                        msg.extend_from_slice(text.as_bytes());
+                        s.write_all(&msg)?;
+                        println!("클립보드 보냄: {text:?}");
+                    }
                 }
                 // F12를 누르면 화면 크기를 바꾼다(해상도 변경 시험용).
                 if sym == 0xffc9 && m[0] != 0 {

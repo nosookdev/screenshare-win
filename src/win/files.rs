@@ -7,7 +7,8 @@ use std::process::{Command, Stdio};
 use windows_sys::Win32::Storage::FileSystem::GetShortPathNameW;
 
 use screenshare_core::transfer::{
-    download_args, explain_error, needs_shell_quoting, openssh_major, upload_args, Remote,
+    download_args, explain_error, needs_shell_quoting, openssh_major, parse_remote_paths,
+    ssh_args, upload_args, Remote, READ_CLIPBOARD_COMMAND,
 };
 
 use super::{from_wide, wide};
@@ -22,6 +23,9 @@ pub enum Job {
     Upload(Vec<String>),
     /// Mac의 절대 경로들을 Windows의 다운로드 폴더로.
     Download(Vec<String>),
+    /// Mac 클립보드에 복사된 경로를 SSH로 읽어 와 내려받는다.
+    /// (화면 공유 서버가 클립보드를 보내오지 않을 때의 대비책)
+    DownloadFromClipboard,
 }
 
 pub struct Request {
@@ -83,7 +87,44 @@ pub fn run(req: &Request) -> Result<String, String> {
         .map(|o| format!("{}{}", String::from_utf8_lossy(&o.stderr), String::from_utf8_lossy(&o.stdout)));
     let quote = needs_shell_quoting(version.as_deref().and_then(openssh_major));
 
-    let (args, summary) = match &req.job {
+    let helper = std::env::current_exe()
+        .map(spaceless)
+        .map_err(|e| format!("실행 파일 위치를 알 수 없습니다: {e}"))?;
+    // 암호는 화면에 묻지 않고 이 프로그램이 대신 답한다.
+    let spawn = |tool: &str, args: &[String], capture_stdout: bool| {
+        Command::new(dir.join(tool))
+            .args(args)
+            .env("SSH_ASKPASS", &helper)
+            .env("SSH_ASKPASS_REQUIRE", "force")
+            .env("DISPLAY", "screenshare:0")
+            .env(SECRET_ENV, &req.password)
+            .stdin(Stdio::null())
+            .stdout(if capture_stdout { Stdio::piped() } else { Stdio::null() })
+            .stderr(Stdio::piped())
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(|e| format!("{tool}를 실행하지 못했습니다: {e}"))
+    };
+
+    let from_clipboard;
+    let job = match &req.job {
+        Job::DownloadFromClipboard => {
+            let out = spawn("ssh.exe", &ssh_args(&req.remote, READ_CLIPBOARD_COMMAND), true)?;
+            if !out.status.success() {
+                return Err(explain_error(&String::from_utf8_lossy(&out.stderr)));
+            }
+            let paths = parse_remote_paths(&String::from_utf8_lossy(&out.stdout));
+            if paths.is_empty() {
+                return Err("Mac에서 선택한 항목의 경로를 받지 못했습니다.\nMac의 Finder에서 파일이나 폴더를 선택했는지 확인한 뒤 다시 시도하세요.".into());
+            }
+            from_clipboard = Job::Download(paths);
+            &from_clipboard
+        }
+        other => other,
+    };
+
+    let (args, summary) = match job {
+        Job::DownloadFromClipboard => unreachable!("위에서 Download로 바꿨다"),
         Job::Upload(files) => (
             upload_args(&req.remote, files, &req.upload_dir, quote),
             format!("{}개 항목을 Mac의 {} 폴더로 보냈습니다", files.len(), req.upload_dir),
@@ -98,22 +139,7 @@ pub fn run(req: &Request) -> Result<String, String> {
             )
         }
     };
-    let helper = std::env::current_exe()
-        .map(spaceless)
-        .map_err(|e| format!("실행 파일 위치를 알 수 없습니다: {e}"))?;
-    let output = Command::new(dir.join("scp.exe"))
-        .args(&args)
-        // 암호는 화면에 묻지 않고 이 프로그램이 대신 답한다.
-        .env("SSH_ASKPASS", &helper)
-        .env("SSH_ASKPASS_REQUIRE", "force")
-        .env("DISPLAY", "screenshare:0")
-        .env(SECRET_ENV, &req.password)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .map_err(|e| format!("scp를 실행하지 못했습니다: {e}"))?;
+    let output = spawn("scp.exe", &args, false)?;
     if output.status.success() {
         Ok(summary)
     } else {
