@@ -30,9 +30,19 @@ macOS 기본 앱 `Screen Sharing.app`을 그대로 옮긴 것이 아닙니다. �
 | 품질 | 풀 컬러 / 16비트 / 256색, 압축 없는 호환 모드 |
 | 입력 | 키보드, 마우스 3버튼, 세로·가로 휠(속도 조절) |
 | 모드 | 제어 모드 / 관찰 모드(입력을 보내지 않음) |
-| 클립보드 | 텍스트 자동 동기화(UTF-8), 직접 보내기, 키 입력으로 보내기 |
+| 클립보드 | 글자 자동 동기화(SSH 연결 사용), 직접 보내기, 키 입력으로 보내기 |
 | 파일 전송 | Windows → Mac(끌어다 놓기·파일 선택), Mac → Windows(Finder에서 선택한 항목 가져오기) |
 | 키 보내기 | Spotlight, 앱 전환, Mission Control, 입력 소스 전환, 강제 종료, 화면 잠금 |
+
+### 글자 복사·붙여넣기
+
+macOS의 화면 공유 서버는 Apple 클라이언트가 아니면 클립보드를 주고받지 않습니다. 그래서 파일 전송과 같은 **원격 로그인**(SSH) 연결을 하나 열어 두고 클립보드를 중계합니다. Mac에 설치할 것은 없고 내용은 암호화됩니다.
+
+- Windows에서 복사한 글은 Mac에서 Alt+V(Command+V)로, Mac에서 복사한 글은 Windows에서 Ctrl+V로 붙여넣습니다.
+- 조건은 파일 전송과 같습니다: Mac의 원격 로그인이 켜져 있고, Mac 계정(짧은 이름)과 암호로 연결했어야 합니다.
+- 연결하지 못하면 세션 시작 때 한 번 안내가 뜨고, 화면과 입력은 그대로 쓸 수 있습니다. 메뉴 [편집] → [클립보드 자동 동기화]를 껐다 켜면 다시 시도합니다.
+- 글자만 됩니다(그림·파일은 안 됨). Mac 쪽 변화는 0.7초 간격으로 확인하므로 복사 직후 잠깐의 지연이 있습니다. 1MB까지 주고받습니다.
+- 같은 두 장비 사이에 클립보드를 공유하는 다른 프로그램을 함께 켜면 서로 내용을 주고받으며 꼬일 수 있습니다. 하나만 쓰세요.
 
 ### 파일 전송
 
@@ -109,7 +119,7 @@ cp target/x86_64-pc-windows-gnu/release/ScreenShare.exe dist/
 ## 시험
 
 ```sh
-cargo test                                   # 단위 30개 + 모의 서버 통합 8개
+cargo test                                   # 단위 32개 + 모의 서버 통합 8개
 cargo run --bin rfbprobe -- <주소>            # 서버가 제시하는 인증 방식 조회(로그인 시도 없음)
 cargo run --bin rfbprobe -- <주소> --user <Mac 사용자> --snapshot out.png   # 실제 로그인 후 화면 한 장 저장
 cargo run --example mock_server -- 5999      # 인증 없는 시험용 서버(받은 입력을 출력)
@@ -137,7 +147,7 @@ cargo run --example mock_server -- 5999      # 인증 없는 시험용 서버(�
 
 **확인되지 않음**
 
-- 클립보드 동기화 전체(양방향). 시험 당시 Windows와 Mac 사이에 별도의 공유 프로그램(share-mk)이 함께 켜져 있었고, Mac에서 복사한 글이 Windows로 온 것은 그 프로그램이 한 일일 수 있다. 이 프로그램만으로 Mac → Windows 클립보드가 되는지는 확인된 적이 없으며, "가져오기"에서 경로가 오지 않은 것으로 보아 macOS 서버가 표준 방식으로는 클립보드를 보내지 않을 가능성이 있다. Windows → Mac은 0.1.3에서 UTF-8로 보내도록 바꿨으나 역시 단독으로 확인하지 못했다.
+- 글자 클립보드(0.1.12의 SSH 방식). Mac에서 돌리는 중계 스크립트는 이 Mac에서 직접 실행해 양방향 동작과 종료 시 정리를 확인했고, 앱 쪽은 Wine에서 가짜 `ssh`로 양방향 흐름을 확인했다. 실제 Windows OpenSSH와 실제 Mac을 이은 상태로는 아직 확인 전. (그 전의 표준 VNC 방식은 실제 Mac에서 동작하지 않았다.)
 - Alt+V 붙여넣기(위 문제의 영향을 받았음), 마우스 휠, Windows 키 가로채기, 자격 증명 관리자 저장, 100%·150% 배율.
 - 실제 로그인에 쓰인 인증 유형이 30(계정)인지 2(VNC 암호)인지.
 
@@ -159,7 +169,7 @@ src/scale.rs    화면 축소·확대
 src/keymap.rs   Windows 가상 키 → 키 코드 변환
 src/config.rs   설정·연결 목록·주소 해석
 src/transfer.rs 파일 전송용 scp 인자 조립과 오류 안내
-src/win/        Windows 화면: 연결 창(connect), 세션 창(session), 키 처리(keyboard), 암호 보관(cred), 파일 전송 실행(files)
+src/win/        Windows 화면: 연결 창(connect), 세션 창(session), 키 처리(keyboard), 암호 보관(cred), 파일 전송 실행(files), 클립보드 연결(clipbridge)
 src/bin/rfbprobe.rs   명령줄 점검 도구
 tests/mock_server.rs  모의 서버 통합 테스트
 ```

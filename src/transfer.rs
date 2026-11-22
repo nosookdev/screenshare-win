@@ -152,6 +152,74 @@ pub fn ssh_args(remote: &Remote, command: &str) -> Vec<String> {
     a
 }
 
+const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+pub fn b64_encode(data: &[u8]) -> String {
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for chunk in data.chunks(3) {
+        let n = (chunk[0] as u32) << 16
+            | (*chunk.get(1).unwrap_or(&0) as u32) << 8
+            | *chunk.get(2).unwrap_or(&0) as u32;
+        out.push(B64[(n >> 18) as usize & 63] as char);
+        out.push(B64[(n >> 12) as usize & 63] as char);
+        out.push(if chunk.len() > 1 { B64[(n >> 6) as usize & 63] as char } else { '=' });
+        out.push(if chunk.len() > 2 { B64[n as usize & 63] as char } else { '=' });
+    }
+    out
+}
+
+/// 공백과 줄바꿈은 무시한다. 형식이 틀리면 `None`.
+pub fn b64_decode(text: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(text.len() / 4 * 3);
+    let (mut acc, mut bits) = (0u32, 0u32);
+    for c in text.bytes() {
+        let v = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' | b' ' | b'\r' | b'\n' | b'\t' => continue,
+            _ => return None,
+        };
+        acc = acc << 6 | v as u32;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+            acc &= (1 << bits) - 1;
+        }
+    }
+    Some(out)
+}
+
+/// Mac에서 돌리는 클립보드 중계 스크립트(한 줄, zsh·bash 공용).
+///
+/// - 시작하면 `R`을 한 줄 낸다.
+/// - Mac 클립보드의 글자가 바뀔 때마다 `C <base64>`를 한 줄 낸다(0.7초마다 확인, 1MB까지).
+/// - 표준 입력으로 base64 한 줄을 받으면 그 글자를 Mac 클립보드에 넣는다.
+/// - 표준 입력이 닫히면(연결이 끊기면) 끝나고, 확인 반복도 부모가 사라지면 스스로 끝난다.
+pub const CLIPBOARD_BRIDGE_COMMAND: &str = "export LC_CTYPE=UTF-8; last=$(pbpaste | head -c 1048576 | base64 | tr -d '\\n'); echo R; ( while kill -0 $$ 2>/dev/null; do cur=$(pbpaste | head -c 1048576 | base64 | tr -d '\\n'); if [ \"$cur\" != \"$last\" ]; then last=$cur; printf 'C %s\\n' \"$cur\"; fi; sleep 0.7; done ) & while IFS= read -r line; do printf %s \"$line\" | base64 -D | pbcopy; done";
+
+/// 중계 스크립트가 내는 한 줄.
+#[derive(Debug, PartialEq, Eq)]
+pub enum BridgeLine {
+    Ready,
+    /// Mac 클립보드의 새 글자(자모가 풀린 한글은 합친 형태로 바꿈).
+    Clipboard(String),
+}
+
+pub fn parse_bridge_line(line: &str) -> Option<BridgeLine> {
+    let line = line.trim_end_matches(['\r', '\n']);
+    if line == "R" {
+        return Some(BridgeLine::Ready);
+    }
+    let payload = line.strip_prefix("C ")?;
+    let bytes = b64_decode(payload)?;
+    let text = nfc(&String::from_utf8_lossy(&bytes));
+    (!text.is_empty()).then_some(BridgeLine::Clipboard(text))
+}
+
 /// Mac 클립보드의 글자를 UTF-8로 내놓는 명령. 한글 경로가 깨지지 않게 문자 집합을 지정한다.
 pub const READ_CLIPBOARD_COMMAND: &str = "env LC_CTYPE=UTF-8 pbpaste";
 
@@ -313,6 +381,36 @@ mod tests {
         assert_eq!(inner, vec!["한.txt".to_string()]);
         assert_eq!(fs::read(root.join("사진").join("한.txt")).unwrap(), b"x");
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn base64_round_trip() {
+        assert_eq!(b64_encode(b""), "");
+        assert_eq!(b64_encode(b"f"), "Zg==");
+        assert_eq!(b64_encode(b"fo"), "Zm8=");
+        assert_eq!(b64_encode(b"foobar"), "Zm9vYmFy");
+        for text in ["", "a", "한글 ✓ 붙여넣기\n둘째 줄", "\u{1F600}"] {
+            assert_eq!(b64_decode(&b64_encode(text.as_bytes())).unwrap(), text.as_bytes());
+        }
+        assert_eq!(b64_decode("Zm9v\nYmFy\n").unwrap(), b"foobar");
+        assert!(b64_decode("Zm9v*").is_none());
+    }
+
+    #[test]
+    fn bridge_lines() {
+        assert_eq!(parse_bridge_line("R\n"), Some(BridgeLine::Ready));
+        let line = format!("C {}", b64_encode("복사한 글".as_bytes()));
+        assert_eq!(parse_bridge_line(&line), Some(BridgeLine::Clipboard("복사한 글".into())));
+        // Mac이 자모를 풀어서 준 글은 합쳐서 돌려준다.
+        let nfd = format!("C {}", b64_encode("\u{1112}\u{1161}\u{11ab}".as_bytes()));
+        assert_eq!(parse_bridge_line(&nfd), Some(BridgeLine::Clipboard("한".into())));
+        // 빈 클립보드(그림만 복사한 경우 등)와 알 수 없는 줄은 무시한다.
+        assert_eq!(parse_bridge_line("C "), None);
+        assert_eq!(parse_bridge_line("Last login: today"), None);
+        // 스크립트는 한 줄이어야 하고 작은따옴표 줄바꿈 표기가 살아 있어야 한다.
+        assert!(!CLIPBOARD_BRIDGE_COMMAND.contains('\n'));
+        assert!(CLIPBOARD_BRIDGE_COMMAND.contains("tr -d '\\n'"));
+        assert!(CLIPBOARD_BRIDGE_COMMAND.contains("printf 'C %s\\n' \"$cur\""));
     }
 
     #[test]

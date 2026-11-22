@@ -20,11 +20,49 @@ fn ask(helper: &str, prompt: &str) -> String {
     }
 }
 
+fn write_log(text: &str) {
+    if let Ok(path) = std::env::var("FAKE_OPENSSH_LOG") {
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+            let _ = f.write_all(text.as_bytes());
+        }
+    }
+}
+
+/// 클립보드 중계 흉내: 준비 신호와 "Mac에서 복사한 글" 한 줄을 내고,
+/// 앱이 보내오는 줄은 풀어서 길이와 기대값 일치 여부만 기록한다.
+fn bridge(args: &[String]) {
+    use screenshare_core::transfer::{b64_decode, b64_encode};
+    use std::io::BufRead;
+    let asked = std::env::var("SSH_ASKPASS").map(|h| ask(&h, "kim@mac's password: ")).unwrap_or_default();
+    write_log(&format!("BRIDGE 시작 인자 {}개 | PASSWORD {asked}\n", args.len()));
+    println!("R");
+    let text = std::env::var("FAKE_BRIDGE_TEXT").unwrap_or_else(|_| "Mac에서 복사한 글 ✓".into());
+    println!("C {}", b64_encode(text.as_bytes()));
+    let _ = std::io::stdout().flush();
+    let expect = std::env::var("FAKE_BRIDGE_EXPECT").unwrap_or_default();
+    for line in std::io::stdin().lock().lines().map_while(Result::ok) {
+        let decoded = b64_decode(&line).map(|b| String::from_utf8_lossy(&b).to_string());
+        match decoded {
+            Some(t) => write_log(&format!(
+                "BRIDGE 받음 {}자 | 기대값과 같음 {}\n",
+                t.chars().count(),
+                t == expect
+            )),
+            None => write_log("BRIDGE 받음: 해석 불가\n"),
+        }
+    }
+    write_log("BRIDGE 입력 닫힘\nEND\n");
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "-V") {
         let version = std::env::var("FAKE_OPENSSH_VERSION").unwrap_or_else(|_| "9.5p1".into());
         eprintln!("OpenSSH_for_Windows_{version}, LibreSSL 3.8.2");
+        return;
+    }
+    if args.iter().any(|a| a.contains("pbcopy")) {
+        bridge(&args);
         return;
     }
     let mut log = String::new();

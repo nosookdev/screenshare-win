@@ -48,7 +48,7 @@ pub fn log_path() -> PathBuf {
         .join("transfer.log")
 }
 
-fn log(text: &str) {
+pub fn log(text: &str) {
     use std::io::Write;
     let path = log_path();
     if let Some(dir) = path.parent() {
@@ -65,6 +65,24 @@ fn log(text: &str) {
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
         let _ = writeln!(f, "[{stamp}] {text}");
     }
+}
+
+const NO_OPENSSH: &str = "Windows에 OpenSSH 클라이언트가 없습니다.\nWindows 설정 → 시스템 → 선택적 기능에서 \"OpenSSH 클라이언트\"를 추가한 뒤 다시 시도하세요.";
+
+/// 암호 도우미 환경을 갖춘 OpenSSH 명령(창 없이 실행). 인자와 입출력은 호출하는 쪽이 정한다.
+pub fn prepared(tool: &str, password: &str) -> Result<Command, String> {
+    let dir = openssh_dir().ok_or_else(|| NO_OPENSSH.to_string())?;
+    let helper = std::env::current_exe()
+        .map(spaceless)
+        .map_err(|e| format!("실행 파일 위치를 알 수 없습니다: {e}"))?;
+    let mut command = Command::new(dir.join(tool));
+    command
+        .env("SSH_ASKPASS", &helper)
+        .env("SSH_ASKPASS_REQUIRE", "force")
+        .env("DISPLAY", "screenshare:0")
+        .env(SECRET_ENV, password)
+        .creation_flags(CREATE_NO_WINDOW);
+    Ok(command)
 }
 
 /// scp.exe와 ssh.exe가 있는 폴더.

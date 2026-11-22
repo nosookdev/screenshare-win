@@ -40,12 +40,15 @@ use screenshare_core::transfer::{parse_remote_paths, Remote};
 
 use super::connect::{show_settings, SessionStart};
 use super::keyboard::{self, SystemKeyGrab, WM_HOOK_KEY};
+use super::clipbridge::ClipBridge;
 use super::files::{self, Job};
 use super::{app_icon, from_wide, hinstance, message_box, wide, APP_TITLE};
 
 const WM_SERVER: u32 = WM_APP + 10;
 /// 파일 전송 스레드가 끝났음을 알린다. lParam = Box<Result<String, String>>.
 const WM_FILES_DONE: u32 = WM_APP + 11;
+/// SSH 클립보드 연결이 스스로 끊겼다. lParam = Box<String>(이유).
+const WM_CLIP_DOWN: u32 = WM_APP + 12;
 /// 제목의 전송 결과 문구를 지우는 타이머.
 const TIMER_STATUS: usize = 1;
 /// "선택한 항목 가져오기"에서 Mac의 응답을 기다리는 타이머.
@@ -157,6 +160,10 @@ struct Session {
     clipboard_sync: bool,
     grab_keys: bool,
     grab: Option<SystemKeyGrab>,
+    /// SSH로 Mac과 글자 클립보드를 주고받는 연결.
+    clip: Option<ClipBridge>,
+    /// 이번 세션에서 연결에 실패했다(다시 켜기 전에는 재시도하지 않는다).
+    clip_failed: bool,
     fullscreen: bool,
     restore: WINDOWPLACEMENT,
     // 보기
@@ -860,8 +867,43 @@ impl Session {
         if !force && (normalized == self.last_remote_clip || normalized == self.last_sent_clip) {
             return;
         }
-        if self.writer.cut_text(&normalized).is_ok() {
-            self.last_sent_clip = normalized;
+        // Mac은 SSH 연결로 받는다. 표준 VNC 방식도 함께 보내 다른 서버에서도 동작하게 한다.
+        if let Some(bridge) = &self.clip {
+            bridge.send(&normalized);
+        }
+        let _ = self.writer.cut_text(&normalized);
+        self.last_sent_clip = normalized;
+    }
+
+    /// 설정과 연결 방식에 맞춰 SSH 클립보드 연결을 시작하거나 끊는다.
+    unsafe fn apply_clip_bridge(&mut self) {
+        let want = self.clipboard_sync && !self.remote.user.is_empty();
+        if !want {
+            self.clip = None;
+            return;
+        }
+        if self.clip.is_some() || self.clip_failed {
+            return;
+        }
+        let shared = self.shared.clone();
+        let hwnd = self.hwnd as isize;
+        let started = ClipBridge::start(
+            &self.remote,
+            &self.password,
+            Box::new(move |text| shared.push(ServerEvent::CutText(text))),
+            Box::new(move |reason| {
+                let raw = Box::into_raw(Box::new(reason));
+                if unsafe { PostMessageW(hwnd as HWND, WM_CLIP_DOWN, 0, raw as LPARAM) } == 0 {
+                    drop(unsafe { Box::from_raw(raw) });
+                }
+            }),
+        );
+        match started {
+            Ok(bridge) => self.clip = Some(bridge),
+            Err(e) => {
+                self.clip_failed = true;
+                files::log(&format!("클립보드 연결을 시작하지 못함: {}", e.replace('\n', " / ")));
+            }
         }
     }
 
@@ -966,6 +1008,8 @@ impl Session {
             }
             IDM_CLIP_SYNC => {
                 self.clipboard_sync = !self.clipboard_sync;
+                self.clip_failed = false;
+                self.apply_clip_bridge();
                 if self.clipboard_sync {
                     self.send_clipboard(false);
                 }
@@ -1031,6 +1075,8 @@ impl Session {
         self.settings = new;
         let _ = self.config.save(&self.config_path);
         self.apply_grab();
+        self.clip_failed = false;
+        self.apply_clip_bridge();
         self.update_menu();
         self.relayout();
         needs_reconnect
@@ -1071,7 +1117,11 @@ impl Session {
                     }
                     if self.clipboard_sync {
                         let normalized = clip_canonical(&text);
-                        if normalized != self.last_remote_clip && write_clipboard(self.hwnd, &normalized) {
+                        // 방금 이쪽에서 보낸 글이 Mac을 돌아 다시 온 것이면 건드리지 않는다.
+                        if normalized != self.last_remote_clip
+                            && normalized != self.last_sent_clip
+                            && write_clipboard(self.hwnd, &normalized)
+                        {
                             self.own_clip_seq = GetClipboardSequenceNumber();
                             self.last_remote_clip = normalized;
                         }
@@ -1340,12 +1390,27 @@ impl Session {
                 (Some(0), self.on_files_done(result))
             }
             WM_TIMER => (Some(0), self.on_timer(wparam)),
+            WM_CLIP_DOWN => {
+                let reason = *Box::from_raw(lparam as *mut String);
+                self.clip = None;
+                if self.clip_failed || self.closing {
+                    return handled;
+                }
+                self.clip_failed = true;
+                (
+                    Some(0),
+                    Deferred::Notice(format!(
+                        "Mac과 글자 클립보드를 연결하지 못했습니다. 화면과 입력은 그대로 쓸 수 있습니다.\n\n{reason}\n\n다시 시도하려면 메뉴 [편집] → [클립보드 자동 동기화]를 껐다가 켜세요."
+                    )),
+                )
+            }
             WM_CLOSE => (Some(0), Deferred::Close(None)),
             WM_DESTROY => {
                 self.closing = true;
                 self.release_all_keys();
                 self.writer.shutdown();
                 self.grab = None;
+                self.clip = None;
                 if self.fullscreen {
                     // 전체 화면에서는 메뉴가 창에서 떨어져 있으므로 직접 없앤다.
                     DestroyMenu(self.menu);
@@ -1679,6 +1744,8 @@ pub fn run(start: SessionStart, config: &mut Config, path: &Path) {
             config: config.clone(),
             config_path: path.to_path_buf(),
             grab: None,
+            clip: None,
+            clip_failed: false,
             fullscreen: false,
             restore: zeroed(),
             fb_w: info.width,
@@ -1771,6 +1838,7 @@ pub fn run(start: SessionStart, config: &mut Config, path: &Path) {
             let mut s = cell.borrow_mut();
             s.shared = shared.clone();
             s.apply_grab();
+            s.apply_clip_bridge();
             s.update_title();
             s.update_menu();
             s.relayout();

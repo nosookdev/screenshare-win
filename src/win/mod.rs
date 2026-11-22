@@ -2,6 +2,7 @@
 
 mod connect;
 mod cred;
+mod clipbridge;
 mod dialog;
 mod files;
 mod keyboard;
