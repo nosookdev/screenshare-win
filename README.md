@@ -47,6 +47,10 @@ macOS 기본 앱 `Screen Sharing.app`을 그대로 옮긴 것이 아닙니다. �
 - "Windows 키와 Alt+Tab을 Mac으로 보내기"를 켜면(기본값) 세션 창이 맨 앞일 때 Win 키, Alt+Tab, Alt+Esc, Ctrl+Esc를 Windows가 아닌 Mac으로 보냅니다. 이를 위해 저수준 키보드 후크를 쓰므로 일부 보안 프로그램이 경고할 수 있습니다. 싫다면 설정에서 끄세요.
 - CapsLock은 보내지 않고, Windows의 CapsLock 상태로 대소문자를 정합니다.
 
+### 설정을 바꾸는 곳
+
+연결 창의 [설정...] 단추, 또는 연결된 뒤 세션 창의 메뉴 [연결] → [설정...]에서 같은 설정 창을 엽니다. 연결 중에 바꾼 값은 바로 적용되고 저장됩니다. 품질과 전송 방식만 다음 연결부터 적용됩니다.
+
 ### 설정 파일
 
 `%APPDATA%\ScreenShareWin\config.json`. 화면에 없는 고급 항목:

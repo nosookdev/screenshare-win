@@ -14,6 +14,7 @@
 //!   cmd:메뉴ID             메뉴 명령
 //!   click:컨트롤ID         대화 상자 버튼 누름
 //!   text:컨트롤ID=문자열   대화 상자 입력란 채움
+//!   combo:컨트롤ID=번호    콤보 상자 항목 선택      check:컨트롤ID  체크박스 누름
 //!   close                  창 닫기
 
 #[cfg(not(windows))]
@@ -182,6 +183,14 @@ fn main() {
                 }
                 "cmd" | "click" => {
                     PostMessageW(hwnd, WM_COMMAND, value.parse::<usize>().unwrap(), 0);
+                }
+                // 대화 상자의 콤보 상자 항목 선택 / 체크박스 누름.
+                "combo" => {
+                    let (id, index) = value.split_once('=').expect("ID=번호");
+                    SendDlgItemMessageW(hwnd, id.parse().unwrap(), 0x014E, index.parse().unwrap(), 0);
+                }
+                "check" => {
+                    SendDlgItemMessageW(hwnd, value.parse().unwrap(), 0x00F5, 0, 0);
                 }
                 "text" => {
                     let (id, text) = value.split_once('=').expect("ID=문자열");

@@ -7,7 +7,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::mem::{size_of, zeroed};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Once};
@@ -19,8 +19,8 @@ use windows_sys::Win32::System::DataExchange::*;
 use windows_sys::Win32::System::Memory::*;
 use windows_sys::Win32::UI::Controls::*;
 use windows_sys::Win32::UI::Input::Ime::{
-    ImmAssociateContext, ImmGetContext, ImmReleaseContext, ImmSetCompositionWindow,
-    COMPOSITIONFORM,
+    ImmAssociateContext, ImmAssociateContextEx, ImmGetContext, ImmReleaseContext,
+    ImmSetCompositionWindow, COMPOSITIONFORM,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
@@ -30,7 +30,7 @@ use screenshare_core::keymap::{char_keysym, keysym, modifier_keysym, special_key
 use screenshare_core::rfb::{CursorShape, Framebuffer, Reader, Rect, ServerEvent, Writer};
 use screenshare_core::scale::{self, Fit};
 
-use super::connect::SessionStart;
+use super::connect::{show_settings, SessionStart};
 use super::keyboard::{self, SystemKeyGrab, WM_HOOK_KEY};
 use super::{app_icon, hinstance, message_box, wide, APP_TITLE};
 
@@ -43,6 +43,7 @@ const MAX_CLIPBOARD: usize = 1024 * 1024;
 const MAX_TYPED: usize = 4000;
 
 const IDM_DISCONNECT: usize = 101;
+const IDM_SETTINGS: usize = 102;
 const IDM_FIT: usize = 110;
 const IDM_ACTUAL: usize = 111;
 const IDM_FULLSCREEN: usize = 112;
@@ -113,6 +114,7 @@ enum Deferred {
     Close(Option<String>),
     Fullscreen,
     About,
+    Settings,
     Move(RECT),
 }
 
@@ -122,6 +124,9 @@ struct Session {
     fb: Arc<Mutex<Framebuffer>>,
     shared: Arc<Shared>,
     settings: Settings,
+    /// 설정을 바로 저장하기 위한 사본(연결 목록 포함)과 파일 위치.
+    config: Config,
+    config_path: PathBuf,
     name: String,
     host_label: String,
     menu: HMENU,
@@ -892,6 +897,7 @@ impl Session {
         let (cmd, opt, ctrl) = (mac.command, mac.option, keysym::CONTROL_L);
         match id {
             IDM_DISCONNECT => return Deferred::Close(None),
+            IDM_SETTINGS => return Deferred::Settings,
             IDM_FIT | IDM_ACTUAL => {
                 self.fit = id == IDM_FIT;
                 self.scroll = (0, 0);
@@ -936,6 +942,42 @@ impl Session {
         }
         self.update_menu();
         Deferred::None
+    }
+
+    /// 세션 중에 메뉴로 바꾼 값까지 반영한 현재 설정.
+    fn current_settings(&self) -> Settings {
+        let mut s = self.settings.clone();
+        s.fit_to_window = self.fit;
+        s.clipboard_sync = self.clipboard_sync;
+        s.grab_system_keys = self.grab_keys;
+        s
+    }
+
+    /// 설정 창에서 바꾼 값을 적용하고 저장한다. 다시 연결해야 반영되는 항목이
+    /// 바뀌었으면 true.
+    unsafe fn apply_settings(&mut self, new: Settings) -> bool {
+        let needs_reconnect = new.quality != self.settings.quality
+            || new.encodings != self.settings.encodings
+            || new.remote_cursor != self.settings.remote_cursor;
+        if new.local_ime != self.settings.local_ime {
+            if new.local_ime {
+                // 떼어 냈던 기본 입력기를 다시 붙인다.
+                ImmAssociateContextEx(self.hwnd, null_mut(), 0x10);
+            } else {
+                ImmAssociateContext(self.hwnd, null_mut());
+            }
+        }
+        self.fit = new.fit_to_window;
+        self.clipboard_sync = new.clipboard_sync;
+        self.grab_keys = new.grab_system_keys;
+        self.wheel = (0, 0);
+        self.config.settings = new.clone();
+        self.settings = new;
+        let _ = self.config.save(&self.config_path);
+        self.apply_grab();
+        self.update_menu();
+        self.relayout();
+        needs_reconnect
     }
 
     // ───────────── 서버 이벤트 ─────────────
@@ -1167,6 +1209,24 @@ unsafe fn run_deferred(cell: &RefCell<Session>, hwnd: HWND, deferred: Deferred) 
             DestroyWindow(hwnd);
         }
         Deferred::Fullscreen => toggle_fullscreen(cell, hwnd),
+        Deferred::Settings => {
+            // 설정 창은 다른 메시지를 계속 처리하므로 빌림을 잡지 않은 채로 띄운다.
+            let mut edited = {
+                let mut s = cell.borrow_mut();
+                s.release_all_keys();
+                s.current_settings()
+            };
+            if show_settings(hwnd, &mut edited) {
+                let needs_reconnect = cell.borrow_mut().apply_settings(edited);
+                if needs_reconnect {
+                    message_box(
+                        hwnd,
+                        "품질과 전송 방식은 다음 연결부터 적용됩니다.\n나머지 설정은 바로 적용했습니다.",
+                        MB_OK | MB_ICONINFORMATION,
+                    );
+                }
+            }
+        }
         Deferred::About => {
             let (name, host, w, h) = {
                 let s = cell.borrow();
@@ -1247,6 +1307,8 @@ unsafe fn build_menu() -> HMENU {
     };
 
     let m = sub("연결(&C)");
+    add(m, IDM_SETTINGS, "설정(&S)...");
+    sep(m);
     add(m, IDM_DISCONNECT, "연결 끊기(&D)");
 
     let m = sub("보기(&V)");
@@ -1335,6 +1397,8 @@ pub fn run(start: SessionStart, config: &mut Config, path: &Path) {
             clipboard_sync: settings.clipboard_sync,
             grab_keys: settings.grab_system_keys,
             settings,
+            config: config.clone(),
+            config_path: path.to_path_buf(),
             grab: None,
             fullscreen: false,
             restore: zeroed(),
@@ -1428,9 +1492,7 @@ pub fn run(start: SessionStart, config: &mut Config, path: &Path) {
 
         // 세션 중에 바꾼 보기·제어 설정을 다음에도 쓴다.
         let s = cell.borrow();
-        config.settings.fit_to_window = s.fit;
-        config.settings.clipboard_sync = s.clipboard_sync;
-        config.settings.grab_system_keys = s.grab_keys;
+        config.settings = s.current_settings();
         let _ = config.save(path);
     }
 }
