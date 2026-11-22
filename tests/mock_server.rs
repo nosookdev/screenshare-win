@@ -686,7 +686,7 @@ fn full_session(quality: Quality, preset: EncodingPreset, user: &str, pass: &str
     assert_eq!(got[0], (4, vec![1, 0, 0, 0, 0, 0xff, 0xe9]));
     assert_eq!(got[1], (4, vec![0, 0, 0, 0, 0, 0, 0x61]));
     assert_eq!(got[2], (5, vec![0b101, 1, 44, 0, 7]));
-    assert_eq!(got[3], (6, b"a\nb\xe9?".to_vec()));
+    assert_eq!(got[3], (6, "a\nbé한".as_bytes().to_vec()));
     writer.shutdown();
     assert!(reader.poll(&mut |_| {}).is_err());
 }

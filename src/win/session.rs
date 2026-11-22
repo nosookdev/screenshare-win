@@ -160,6 +160,9 @@ struct Session {
     // 클립보드
     last_remote_clip: String,
     last_sent_clip: String,
+    /// 이 창이 Windows 클립보드를 마지막으로 바꿨을 때의 순번.
+    /// 같은 순번의 변경 알림은 자기 자신이 만든 것이므로 원격으로 되돌려 보내지 않는다.
+    own_clip_seq: u32,
     clip_pending: bool,
     active: bool,
     closing: bool,
@@ -191,6 +194,13 @@ fn point(lparam: LPARAM) -> (i32, i32) {
 }
 
 // ───────────────────────── 클립보드 ─────────────────────────
+
+/// 비교·전송용으로 정리한 클립보드 텍스트: 줄 끝은 `\n`, 널 문자는 제거.
+/// (서버가 끝에 널을 붙여 보내면 Windows 클립보드를 거치면서 잘려, 같은
+/// 내용인데도 다르다고 판단하게 된다.)
+fn clip_canonical(text: &str) -> String {
+    text.replace("\r\n", "\n").replace('\r', "\n").replace('\0', "")
+}
 
 unsafe fn read_clipboard(hwnd: HWND) -> Option<String> {
     if OpenClipboard(hwnd) == 0 {
@@ -795,8 +805,12 @@ impl Session {
         if self.view_only {
             return;
         }
+        // 원격에서 받아 방금 넣은 내용이면 되돌려 보내지 않는다.
+        if !force && self.own_clip_seq != 0 && GetClipboardSequenceNumber() == self.own_clip_seq {
+            return;
+        }
         let Some(text) = read_clipboard(self.hwnd) else { return };
-        let normalized = text.replace("\r\n", "\n");
+        let normalized = clip_canonical(&text);
         if !force && (normalized == self.last_remote_clip || normalized == self.last_sent_clip) {
             return;
         }
@@ -935,8 +949,9 @@ impl Session {
                 ServerEvent::Cursor(shape) => self.set_shape(shape),
                 ServerEvent::CutText(text) => {
                     if self.clipboard_sync {
-                        let normalized = text.replace("\r\n", "\n");
+                        let normalized = clip_canonical(&text);
                         if normalized != self.last_remote_clip && write_clipboard(self.hwnd, &normalized) {
+                            self.own_clip_seq = GetClipboardSequenceNumber();
                             self.last_remote_clip = normalized;
                         }
                     }
@@ -1335,6 +1350,7 @@ pub fn run(start: SessionStart, config: &mut Config, path: &Path) {
             arrow: LoadCursorW(null_mut(), IDC_ARROW),
             last_remote_clip: String::new(),
             last_sent_clip: String::new(),
+            own_clip_seq: 0,
             clip_pending: false,
             active: false,
             closing: false,

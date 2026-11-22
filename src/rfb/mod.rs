@@ -225,13 +225,16 @@ impl Writer {
         self.send(&m)
     }
 
-    /// 클립보드 텍스트를 보낸다. 규격상 Latin-1이므로 표현할 수 없는 문자는 `?`가 된다.
+    /// 클립보드 텍스트를 UTF-8로 보낸다.
+    ///
+    /// 규격은 Latin-1이지만 macOS 서버는 클립보드를 UTF-8로 보내오므로 같은
+    /// 방식으로 보낸다. ASCII 범위는 어느 쪽으로 해석해도 같다.
     pub fn cut_text(&self, text: &str) -> io::Result<()> {
         let bytes: Vec<u8> = text
             .chars()
-            .filter(|c| *c != '\r')
-            .map(|c| if (c as u32) < 256 { c as u32 as u8 } else { b'?' })
-            .collect();
+            .filter(|c| *c != '\r' && *c != '\0')
+            .collect::<String>()
+            .into_bytes();
         let mut m = vec![6u8, 0, 0, 0];
         m.extend_from_slice(&(bytes.len() as u32).to_be_bytes());
         m.extend_from_slice(&bytes);
