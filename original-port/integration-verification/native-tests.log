@@ -1,0 +1,65 @@
+   Compiling screenshare-win v0.2.0 (/Users/macmini/Dev2/화면공유/original-port/app)
+    Finished `test` profile [optimized + debuginfo] target(s) in 1.73s
+     Running unittests src/lib.rs (original-port/app/target/debug/deps/screenshare_core-eaaaf4c709e1de50)
+
+running 25 tests
+test keymap::tests::modifier_layouts ... ok
+test keymap::tests::special_keys ... ok
+test keymap::tests::characters ... ok
+test recovered::tests::win32_mapping_keeps_wire_origin ... ok
+test recovered::tests::original_option_policy_is_live ... ok
+test rfb::auth::tests::ard_rejects_long_or_bad_input ... ok
+test config::tests::formats_targets ... ok
+test config::tests::parses_targets ... ok
+test recovered::original_vectors::url_options_reach_original_policy_and_unsupported_modes_fail ... ok
+test rfb::pixel::tests::bgr233_expands_to_full_range ... ok
+test rfb::auth::tests::des_bit_reversal_matches_reference ... ok
+test rfb::auth::tests::vnc_response_known_vector ... ok
+test rfb::pixel::tests::big_endian_high_cpixel ... ok
+test rfb::pixel::tests::copy_rect_handles_overlap ... ok
+test rfb::pixel::tests::full_format_is_identity ... ok
+test rfb::pixel::tests::rejects_bad_formats ... ok
+test rfb::pixel::tests::rgb565_expands_to_full_range ... ok
+test scale::tests::fit_keeps_aspect_and_centers ... ok
+test scale::tests::half_scale_averages_blocks ... ok
+test scale::tests::map_rect_covers_source_area ... ok
+test scale::tests::uniform_color_survives_any_scale ... ok
+test scale::tests::partial_region_matches_full_render ... ok
+test config::tests::config_round_trip_and_defaults ... ok
+test rfb::auth::tests::ard_round_trip ... ok
+test recovered::original_vectors::original_runtime_fixture_matches_static_linked_core ... ok
+
+test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (original-port/app/target/debug/deps/ScreenShare-04b0e15df7e80cae)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/rfbprobe.rs (original-port/app/target/debug/deps/rfbprobe-fc5a3572bd205e28)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/mock_server.rs (original-port/app/target/debug/deps/mock_server-d76f509124931922)
+
+running 8 tests
+test missing_credentials_do_not_touch_auth ... ok
+test no_auth_server_and_probe ... ok
+test malformed_server_data_is_rejected ... ok
+test vnc_password_auth_16bit ... ok
+test wrong_password_is_reported ... ok
+test compatible_encodings ... ok
+test low_color_8bit ... ok
+test mac_account_auth_full_color ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+   Doc-tests screenshare_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

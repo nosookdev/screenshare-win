@@ -1,5 +1,7 @@
 # 화면 공유 for Windows
 
+> **원본 복원 로직 통합 앱:** 이번 별도 개발 결과는 [original-port](original-port/README.md)에 있습니다. [ScreenSharingPort-Win64.zip](original-port/ScreenSharingPort-Win64.zip)과 [상세 기획서](docs/Screen-Sharing-상세기획서.html)를 함께 제공합니다. 아래 설명은 기존 독립 구현 `ScreenShare.exe`에 관한 내용입니다.
+
 Windows에서 Mac의 **화면 공유**(시스템 설정 → 일반 → 공유 → 화면 공유)에 접속하는 클라이언트입니다.
 
 macOS 기본 앱 `Screen Sharing.app`을 그대로 옮긴 것이 아닙니다. 그 앱은 AppKit·SwiftUI와 Apple 비공개 프레임워크에 묶여 있어 Windows로 재컴파일할 수 없습니다. 이 프로그램은 같은 역할을 하도록 **공개 규격(RFB/VNC, RFC 6143)과 macOS 계정 인증 방식을 새로 구현한 별도 프로그램**이며, Apple의 코드·아이콘·리소스는 들어 있지 않습니다.

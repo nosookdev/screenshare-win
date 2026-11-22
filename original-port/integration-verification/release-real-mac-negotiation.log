@@ -1,0 +1,10 @@
+서버: 127.0.0.1:5900
+프로토콜 버전: 3.889
+인증 방식:
+   30  macOS 계정 (Diffie-Hellman)  ← 지원
+   33  Apple 확장 (최신 Mac 전용)
+   36  Apple 확장 (최신 Mac 전용)
+   31  Apple 확장
+   32  Apple 확장
+    2  VNC 암호  ← 지원
+   35  Apple 확장 (최신 Mac 전용)

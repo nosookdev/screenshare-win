@@ -1,0 +1,8 @@
+{
+  "authenticationRejected": true,
+  "connectionDialogCreated": true,
+  "kind": "application-internal GUI/transport verification",
+  "os": "windows",
+  "passed": true,
+  "realMacLogin": false
+}

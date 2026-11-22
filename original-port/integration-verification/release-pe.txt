@@ -1,0 +1,27 @@
+original-port/dist/ScreenSharingPort.exe:     file format pei-x86-64
+Magic			020b	(PE32+)
+MajorSubsystemVersion	5
+MinorSubsystemVersion	2
+Subsystem		00000002	(Windows GUI)
+	DLL Name: ADVAPI32.dll
+	DLL Name: bcrypt.dll
+	DLL Name: KERNEL32.dll
+	DLL Name: api-ms-win-crt-convert-l1-1-0.dll
+	DLL Name: api-ms-win-crt-environment-l1-1-0.dll
+	DLL Name: api-ms-win-crt-heap-l1-1-0.dll
+	DLL Name: api-ms-win-crt-locale-l1-1-0.dll
+	DLL Name: api-ms-win-crt-math-l1-1-0.dll
+	DLL Name: api-ms-win-crt-private-l1-1-0.dll
+	DLL Name: api-ms-win-crt-runtime-l1-1-0.dll
+	DLL Name: api-ms-win-crt-stdio-l1-1-0.dll
+	DLL Name: api-ms-win-crt-string-l1-1-0.dll
+	DLL Name: api-ms-win-crt-utility-l1-1-0.dll
+	DLL Name: comctl32.dll
+	DLL Name: gdi32.dll
+	DLL Name: imm32.dll
+	DLL Name: kernel32.dll
+	DLL Name: ntdll.dll
+	DLL Name: user32.dll
+	DLL Name: ws2_32.dll
+	DLL Name: api-ms-win-core-synch-l1-2-0.dll
+	DLL Name: bcryptprimitives.dll

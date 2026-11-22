@@ -1,0 +1,184 @@
+{
+  "kind": "Manual source recovery, not original source text or complete framework port",
+  "date": "2026-11-22",
+  "frameworkSnapshot": "framework-analysis/snapshot/manifest.json",
+  "mappings": [
+    {
+      "class": "SSSession",
+      "selector": "validateAndAdjustMouseCoordinatesForServer:withXOut:withYOut:",
+      "runtimeVMAddress": "0x2386693d8",
+      "unslidVMAddress": "0x22e9753d8",
+      "offsetFromFrameworkText": "0x1c3d8",
+      "encoding": "B48@0:8{SSPoint=qq}16^S32^S40",
+      "manualSource": "original-port/src/recovered_core.cpp",
+      "validation": "actual original method outputs vs recovered C++, using synthetic inputs; coordinate dependencies mocked"
+    },
+    {
+      "class": "SSConnectionOptions",
+      "selector": "option_control:",
+      "runtimeVMAddress": "0x2386b6518",
+      "unslidVMAddress": "0x22e9c2518",
+      "offsetFromFrameworkText": "0x69518",
+      "encoding": "v24@0:8@16",
+      "manualSource": "original-port/src/recovered_core.cpp",
+      "validation": "actual original method outputs vs recovered C++, using synthetic inputs; coordinate dependencies mocked"
+    },
+    {
+      "class": "SSConnectionOptions",
+      "selector": "option_panning:",
+      "runtimeVMAddress": "0x2386b76bc",
+      "unslidVMAddress": "0x22e9c36bc",
+      "offsetFromFrameworkText": "0x6a6bc",
+      "encoding": "v24@0:8@16",
+      "manualSource": "original-port/src/recovered_core.cpp",
+      "validation": "actual original method outputs vs recovered C++, using synthetic inputs; coordinate dependencies mocked"
+    },
+    {
+      "class": "SSConnectionOptions",
+      "selector": "option_encrypt:",
+      "runtimeVMAddress": "0x2386b69b0",
+      "unslidVMAddress": "0x22e9c29b0",
+      "offsetFromFrameworkText": "0x699b0",
+      "encoding": "v24@0:8@16",
+      "manualSource": "original-port/src/recovered_core.cpp",
+      "validation": "actual original method outputs vs recovered C++, using synthetic inputs; coordinate dependencies mocked"
+    },
+    {
+      "class": "SSConnectionOptions",
+      "selector": "option_quality:",
+      "runtimeVMAddress": "0x2386b78b0",
+      "unslidVMAddress": "0x22e9c38b0",
+      "offsetFromFrameworkText": "0x6a8b0",
+      "encoding": "v24@0:8@16",
+      "manualSource": "original-port/src/recovered_core.cpp",
+      "validation": "actual original method outputs vs recovered C++, using synthetic inputs; coordinate dependencies mocked"
+    },
+    {
+      "class": "SSConnectionOptions",
+      "selector": "option_auth:",
+      "runtimeVMAddress": "0x2386b6320",
+      "unslidVMAddress": "0x22e9c2320",
+      "offsetFromFrameworkText": "0x69320",
+      "encoding": "v24@0:8@16",
+      "manualSource": "original-port/src/recovered_core.cpp",
+      "validation": "actual original method outputs vs recovered C++, using synthetic inputs; coordinate dependencies mocked"
+    },
+    {
+      "class": "SSConnectionOptions",
+      "selector": "option_disableReconnect:",
+      "runtimeVMAddress": "0x2386b6800",
+      "unslidVMAddress": "0x22e9c2800",
+      "offsetFromFrameworkText": "0x69800",
+      "encoding": "v24@0:8@16",
+      "manualSource": "original-port/src/recovered_core.cpp",
+      "validation": "actual original method outputs vs recovered C++, using synthetic inputs; coordinate dependencies mocked"
+    },
+    {
+      "class": "SSConnectionOptions",
+      "selector": "option_fallBackToObserve:",
+      "runtimeVMAddress": "0x2386b6ba4",
+      "unslidVMAddress": "0x22e9c2ba4",
+      "offsetFromFrameworkText": "0x69ba4",
+      "encoding": "v24@0:8@16",
+      "manualSource": "original-port/src/recovered_core.cpp",
+      "validation": "actual original method outputs vs recovered C++, using synthetic inputs; coordinate dependencies mocked"
+    },
+    {
+      "class": "SSConnectionOptions",
+      "selector": "option_hdr:",
+      "runtimeVMAddress": "0x2386b6c4c",
+      "unslidVMAddress": "0x22e9c2c4c",
+      "offsetFromFrameworkText": "0x69c4c",
+      "encoding": "v24@0:8@16",
+      "manualSource": "original-port/src/recovered_core.cpp",
+      "validation": "actual original method outputs vs recovered C++, using synthetic inputs; coordinate dependencies mocked"
+    },
+    {
+      "class": "SSConnectionOptions",
+      "selector": "option_numVirtualDisplays:",
+      "runtimeVMAddress": "0x2386b7244",
+      "unslidVMAddress": "0x22e9c3244",
+      "offsetFromFrameworkText": "0x6a244",
+      "encoding": "v24@0:8@16",
+      "manualSource": "original-port/src/recovered_core.cpp",
+      "validation": "actual original method outputs vs recovered C++, using synthetic inputs; coordinate dependencies mocked"
+    },
+    {
+      "class": "SSConnectionOptions",
+      "selector": "option_openInFullScreen:",
+      "runtimeVMAddress": "0x2386b7428",
+      "unslidVMAddress": "0x22e9c3428",
+      "offsetFromFrameworkText": "0x6a428",
+      "encoding": "v24@0:8@16",
+      "manualSource": "original-port/src/recovered_core.cpp",
+      "validation": "actual original method outputs vs recovered C++, using synthetic inputs; coordinate dependencies mocked"
+    },
+    {
+      "class": "SSConnectionOptions",
+      "selector": "option_scaled:",
+      "runtimeVMAddress": "0x2386b7af0",
+      "unslidVMAddress": "0x22e9c3af0",
+      "offsetFromFrameworkText": "0x6aaf0",
+      "encoding": "v24@0:8@16",
+      "manualSource": "original-port/src/recovered_core.cpp",
+      "validation": "actual original method outputs vs recovered C++, using synthetic inputs; coordinate dependencies mocked"
+    },
+    {
+      "class": "SSConnectionOptions",
+      "selector": "option_selectedDisplay:",
+      "runtimeVMAddress": "0x2386b7bb4",
+      "unslidVMAddress": "0x22e9c3bb4",
+      "offsetFromFrameworkText": "0x6abb4",
+      "encoding": "v24@0:8@16",
+      "manualSource": "original-port/src/recovered_core.cpp",
+      "validation": "actual original method outputs vs recovered C++, using synthetic inputs; coordinate dependencies mocked"
+    },
+    {
+      "class": "SSConnectionOptions",
+      "selector": "option_sharePasteboard:",
+      "runtimeVMAddress": "0x2386b7c40",
+      "unslidVMAddress": "0x22e9c3c40",
+      "offsetFromFrameworkText": "0x6ac40",
+      "encoding": "v24@0:8@16",
+      "manualSource": "original-port/src/recovered_core.cpp",
+      "validation": "actual original method outputs vs recovered C++, using synthetic inputs; coordinate dependencies mocked"
+    },
+    {
+      "class": "SSConnectionOptions",
+      "selector": "option_showConnectionProgress:",
+      "runtimeVMAddress": "0x2386b7054",
+      "unslidVMAddress": "0x22e9c3054",
+      "offsetFromFrameworkText": "0x6a054",
+      "encoding": "v24@0:8@16",
+      "manualSource": "original-port/src/recovered_core.cpp",
+      "validation": "actual original method outputs vs recovered C++, using synthetic inputs; coordinate dependencies mocked"
+    },
+    {
+      "class": "C routine",
+      "name": "AuthDHClientGetModAndKey",
+      "offsetFromFrameworkText": "0xfb274",
+      "coverage": "DH public/shared operation order and padded MD5; provider replaced with CNG on Windows",
+      "validation": "4 actual original calls with synthetic peers, no network; plus 4 new backend math cases"
+    },
+    {
+      "class": "C routine",
+      "name": "AuthenticateDHNamePassword",
+      "offsetFromFrameworkText": "0xf64b8",
+      "coverage": "128-byte padded credential block, 63-byte field truncation, AES-ECB and public-value response layout; socket workflow not ported",
+      "validation": "static source analysis plus 20 native backend response/decryption cases; CNG runtime untested"
+    }
+  ],
+  "priorAppPolicy": {
+    "source": "SessionWindowController::canUseReferenceHDRMode",
+    "appVMAddress": "0x10001597c",
+    "sourceFile": "original-port/src/recovered_hdr.hpp",
+    "priorNativeDifferentialCases": 8
+  },
+  "platformCode": [
+    "C ABI schema and dispatch",
+    "Rust bindings and verifier",
+    "Unicode numeric-string normalization",
+    "Windows CNG calls and byte-order/size adapter",
+    "Mac OpenSSL/CommonCrypto validation provider"
+  ]
+}

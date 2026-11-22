@@ -1,0 +1,64 @@
+{
+  "date": "2026-11-22",
+  "task": "01a20287-a0de-71a3-a173-4851c7c97f9e",
+  "integratedExecutable": "original-port/dist/ScreenSharingPort.exe",
+  "architecture": "x86_64 Windows GNU PE",
+  "originalLogic": "manually recovered selected policies and ARD computation, not full original source",
+  "staticRecoveredCore": true,
+  "productionIncludesSelftest": false,
+  "windowsPeExecutedUnderCrossOver": true,
+  "physicalWindowsTested": false,
+  "actualMacAccountLoginTested": false,
+  "syntheticArdWindowsCngTested": true,
+  "unitTests": 25,
+  "independentNetworkTests": 8,
+  "originalOptionCoordinateCases": 2192,
+  "guiGood": {
+    "actualSizeMode": true,
+    "authBackend": "recovered-cpp/cng",
+    "authenticated": true,
+    "connectionDialogCreated": true,
+    "firstFrame": {
+      "coloredPixels": true,
+      "height": 600,
+      "width": 960
+    },
+    "fullscreenEntered": true,
+    "fullscreenExited": true,
+    "kind": "application-internal GUI/transport verification",
+    "observeMode": true,
+    "os": "windows",
+    "paintMessages": 7,
+    "passed": true,
+    "realMacLogin": false,
+    "remoteResize": {
+      "height": 450,
+      "width": 720
+    },
+    "scaledFit": true,
+    "securityType": 30
+  },
+  "guiBad": {
+    "authenticationRejected": true,
+    "connectionDialogCreated": true,
+    "kind": "application-internal GUI/transport verification",
+    "os": "windows",
+    "passed": true,
+    "realMacLogin": false
+  },
+  "duriMessageSent": false,
+  "duriBlocker": "No verified connected NucBox host or Duri conversation route",
+  "observeNetworkInputSuppressed": true,
+  "productionSha256": "e5f01349fa2e017df406b823d9a233015f75d550ecde811b3eba4e4d8ee5927e",
+  "productionBytes": 894464,
+  "realMacUnauthenticatedNegotiationFromWindowsPe": true,
+  "reportChecks": {
+    "sections": 22,
+    "brokenAnchors": 0,
+    "searchWorks": true,
+    "mobileOverflow": false,
+    "offlineSetContentEmbeddedImageLoaded": true,
+    "javascriptErrors": 0,
+    "fileUrlNavigationTested": false
+  }
+}

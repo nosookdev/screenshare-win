@@ -1,0 +1,6 @@
+   Compiling screenshare-win v0.2.0 (/Users/macmini/Dev2/화면공유/original-port/app)
+    Finished `test` profile [optimized + debuginfo] target(s) in 1.57s
+  Executable unittests src/lib.rs (original-port/app/target/x86_64-pc-windows-gnu/debug/deps/screenshare_core-8cf3f87c000aebbb.exe)
+  Executable unittests src/main.rs (original-port/app/target/x86_64-pc-windows-gnu/debug/deps/ScreenShare-c11deff7fb8bb2f8.exe)
+  Executable unittests src/bin/rfbprobe.rs (original-port/app/target/x86_64-pc-windows-gnu/debug/deps/rfbprobe-8faf1e87702e0eef.exe)
+  Executable tests/mock_server.rs (original-port/app/target/x86_64-pc-windows-gnu/debug/deps/mock_server-f2a4c079ae91f2a3.exe)

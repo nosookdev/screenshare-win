@@ -1,0 +1,347 @@
+//! 저장되는 설정과 연결 목록. 암호는 여기에 저장하지 않는다.
+
+use std::fs;
+use std::io;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+use crate::keymap::{MacModifiers, ModifierLayout};
+use crate::rfb::{EncodingPreset, Quality, DEFAULT_PORT};
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Settings {
+    /// "full" | "medium" | "low"
+    pub quality: String,
+    /// "auto" | "compatible"
+    pub encodings: String,
+    /// "alt_command" | "win_command"
+    pub modifier_layout: String,
+    /// Windows 키·Alt+Tab 등을 가로채 원격으로 보낸다.
+    pub grab_system_keys: bool,
+    /// 한/영 키를 Control+Space로 보낸다.
+    pub hangul_switches_input: bool,
+    /// 원격 화면을 창 크기에 맞춘다.
+    pub fit_to_window: bool,
+    pub clipboard_sync: bool,
+    /// 관찰 모드로 시작한다.
+    pub view_only: bool,
+    /// 원격 커서 모양을 받아 로컬 커서로 표시한다(고급). 커서가 이상하면 끈다.
+    pub remote_cursor: bool,
+    /// 서버가 Command로 해석하는 키심(고급).
+    pub keysym_command: u32,
+    /// 서버가 Option으로 해석하는 키심(고급).
+    pub keysym_option: u32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        let mac = MacModifiers::default();
+        Settings {
+            quality: "full".into(),
+            encodings: "auto".into(),
+            modifier_layout: "alt_command".into(),
+            grab_system_keys: true,
+            hangul_switches_input: true,
+            fit_to_window: true,
+            clipboard_sync: true,
+            view_only: false,
+            remote_cursor: true,
+            keysym_command: mac.command,
+            keysym_option: mac.option,
+        }
+    }
+}
+
+impl Settings {
+    pub fn quality(&self) -> Quality {
+        match self.quality.as_str() {
+            "medium" => Quality::Medium,
+            "low" => Quality::Low,
+            _ => Quality::Full,
+        }
+    }
+
+    pub fn set_quality(&mut self, q: Quality) {
+        self.quality = match q {
+            Quality::Full => "full",
+            Quality::Medium => "medium",
+            Quality::Low => "low",
+        }
+        .into();
+    }
+
+    pub fn encodings(&self) -> EncodingPreset {
+        match self.encodings.as_str() {
+            "compatible" => EncodingPreset::Compatible,
+            _ => EncodingPreset::Auto,
+        }
+    }
+
+    pub fn set_encodings(&mut self, e: EncodingPreset) {
+        self.encodings = match e {
+            EncodingPreset::Auto => "auto",
+            EncodingPreset::Compatible => "compatible",
+        }
+        .into();
+    }
+
+    pub fn modifier_layout(&self) -> ModifierLayout {
+        match self.modifier_layout.as_str() {
+            "win_command" => ModifierLayout::WinIsCommand,
+            _ => ModifierLayout::AltIsCommand,
+        }
+    }
+
+    pub fn set_modifier_layout(&mut self, l: ModifierLayout) {
+        self.modifier_layout = match l {
+            ModifierLayout::AltIsCommand => "alt_command",
+            ModifierLayout::WinIsCommand => "win_command",
+        }
+        .into();
+    }
+
+    pub fn mac_modifiers(&self) -> MacModifiers {
+        MacModifiers {
+            command: self.keysym_command,
+            option: self.keysym_option,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct SavedConnection {
+    pub host: String,
+    pub port: u16,
+    pub username: String,
+    /// 암호가 Windows 자격 증명 관리자에 저장되어 있는지.
+    pub password_saved: bool,
+    /// 마지막 접속 시각(유닉스 초).
+    pub last_used: u64,
+    pub view_only: Option<bool>,
+    pub fit_to_window: Option<bool>,
+    pub clipboard_sync: Option<bool>,
+}
+
+impl SavedConnection {
+    /// 목록에 보여 줄 이름.
+    pub fn label(&self) -> String {
+        let target = format_target(&self.host, self.port);
+        if self.username.is_empty() {
+            target
+        } else {
+            format!("{}@{}", self.username, target)
+        }
+    }
+
+    /// 자격 증명 관리자에서 쓰는 키.
+    pub fn credential_key(&self) -> String {
+        format!(
+            "ScreenSharingPort:{}@{}:{}",
+            self.username,
+            self.host.to_lowercase(),
+            self.port
+        )
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Config {
+    pub settings: Settings,
+    pub connections: Vec<SavedConnection>,
+}
+
+impl Config {
+    /// 파일이 없거나 읽을 수 없으면 기본값을 돌려준다.
+    pub fn load(path: &Path) -> Config {
+        fs::read_to_string(path)
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self, path: &Path) -> io::Result<()> {
+        if let Some(dir) = path.parent() {
+            fs::create_dir_all(dir)?;
+        }
+        let json = serde_json::to_string_pretty(self)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        let tmp = path.with_extension("json.tmp");
+        fs::write(&tmp, json)?;
+        fs::rename(&tmp, path)
+    }
+
+    /// 접속한 대상을 목록 맨 앞으로 올린다(없으면 추가). 최대 30개를 유지한다.
+    pub fn remember(&mut self, entry: SavedConnection) {
+        self.connections.retain(|c| {
+            !(c.host.eq_ignore_ascii_case(&entry.host)
+                && c.port == entry.port
+                && c.username == entry.username)
+        });
+        self.connections.insert(0, entry);
+        self.connections.truncate(30);
+    }
+}
+
+/// 사용자가 입력한 연결 대상.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Target {
+    pub host: String,
+    pub port: u16,
+    pub username: Option<String>,
+}
+
+fn parse_port(s: &str) -> Option<u16> {
+    let n: u32 = s.parse().ok()?;
+    match n {
+        // VNC 관례: 100 미만은 디스플레이 번호.
+        0..=99 => Some(DEFAULT_PORT + n as u16),
+        100..=65535 => Some(n as u16),
+        _ => None,
+    }
+}
+
+/// `호스트`, `호스트:포트`, `[IPv6]:포트`, `vnc://사용자@호스트:포트` 형식을 해석한다.
+pub fn parse_target(input: &str) -> Option<Target> {
+    let mut s = input.trim();
+    if let Some(i) = s.find("://") {
+        if !s[..i].eq_ignore_ascii_case("vnc") {
+            return None;
+        }
+        s = &s[i + 3..];
+    }
+    let s = s.split(['/', '?']).next().unwrap_or("");
+    let (username, rest) = match s.rfind('@') {
+        Some(i) => {
+            let user = s[..i].split(':').next().unwrap_or("");
+            ((!user.is_empty()).then(|| user.to_string()), &s[i + 1..])
+        }
+        None => (None, s),
+    };
+    let (host, port) = if let Some(stripped) = rest.strip_prefix('[') {
+        let end = stripped.find(']')?;
+        let host = &stripped[..end];
+        let after = &stripped[end + 1..];
+        let port = match after.strip_prefix(':') {
+            Some(p) => parse_port(p)?,
+            None if after.is_empty() => DEFAULT_PORT,
+            None => return None,
+        };
+        (host, port)
+    } else if rest.matches(':').count() == 1 {
+        let (h, p) = rest.split_once(':')?;
+        (h, parse_port(p)?)
+    } else {
+        // 콜론이 없거나(이름·IPv4) 여러 개(대괄호 없는 IPv6)인 경우.
+        (rest, DEFAULT_PORT)
+    };
+    if host.is_empty() || host.chars().any(|c| c.is_whitespace()) {
+        return None;
+    }
+    Some(Target {
+        host: host.to_string(),
+        port,
+        username,
+    })
+}
+
+/// 호스트와 포트를 입력란에 넣을 문자열로 만든다.
+pub fn format_target(host: &str, port: u16) -> String {
+    let bracketed = host.contains(':');
+    match (bracketed, port == DEFAULT_PORT) {
+        (false, true) => host.to_string(),
+        (false, false) => format!("{host}:{port}"),
+        (true, true) => format!("[{host}]"),
+        (true, false) => format!("[{host}]:{port}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn t(host: &str, port: u16, user: Option<&str>) -> Option<Target> {
+        Some(Target {
+            host: host.into(),
+            port,
+            username: user.map(Into::into),
+        })
+    }
+
+    #[test]
+    fn parses_targets() {
+        assert_eq!(
+            parse_target(" mac-mini.local "),
+            t("mac-mini.local", 5900, None)
+        );
+        assert_eq!(
+            parse_target("192.168.0.5:5901"),
+            t("192.168.0.5", 5901, None)
+        );
+        assert_eq!(parse_target("host:1"), t("host", 5901, None));
+        assert_eq!(
+            parse_target("vnc://kim@host:5999/"),
+            t("host", 5999, Some("kim"))
+        );
+        assert_eq!(
+            parse_target("VNC://kim:pw@host"),
+            t("host", 5900, Some("kim"))
+        );
+        assert_eq!(parse_target("[fe80::1]:5902"), t("fe80::1", 5902, None));
+        assert_eq!(parse_target("fe80::1"), t("fe80::1", 5900, None));
+        assert_eq!(parse_target(""), None);
+        assert_eq!(parse_target("http://host"), None);
+        assert_eq!(parse_target("host:99999"), None);
+        assert_eq!(parse_target("bad host"), None);
+    }
+
+    #[test]
+    fn formats_targets() {
+        assert_eq!(format_target("host", 5900), "host");
+        assert_eq!(format_target("host", 5901), "host:5901");
+        assert_eq!(format_target("fe80::1", 5900), "[fe80::1]");
+        assert_eq!(format_target("fe80::1", 5901), "[fe80::1]:5901");
+        for s in ["host", "host:5901", "[fe80::1]:5901"] {
+            let p = parse_target(s).unwrap();
+            assert_eq!(format_target(&p.host, p.port), s);
+        }
+    }
+
+    #[test]
+    fn config_round_trip_and_defaults() {
+        let dir = std::env::temp_dir().join(format!("sswin-test-{}", std::process::id()));
+        let path = dir.join("config.json");
+        assert_eq!(Config::load(&path), Config::default());
+        let mut c = Config::default();
+        c.settings.set_quality(Quality::Low);
+        c.remember(SavedConnection {
+            host: "a".into(),
+            port: 5900,
+            ..Default::default()
+        });
+        c.remember(SavedConnection {
+            host: "b".into(),
+            port: 5900,
+            ..Default::default()
+        });
+        c.remember(SavedConnection {
+            host: "A".into(),
+            port: 5900,
+            username: "u".into(),
+            ..Default::default()
+        });
+        assert_eq!(c.connections.len(), 3);
+        assert_eq!(c.connections[0].label(), "u@A");
+        c.save(&path).unwrap();
+        assert_eq!(Config::load(&path), c);
+        // 일부 필드만 있는 파일도 읽힌다.
+        fs::write(&path, r#"{"settings":{"quality":"medium"}}"#).unwrap();
+        let partial = Config::load(&path);
+        assert_eq!(partial.settings.quality(), Quality::Medium);
+        assert!(partial.settings.fit_to_window);
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

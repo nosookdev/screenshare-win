@@ -1,0 +1,16 @@
+[
+  {
+    "binary": "screenshare_core-8cf3f87c000aebbb.exe",
+    "environment": "Windows PE under CrossOver",
+    "passed": true,
+    "processExit": 0,
+    "summary": "test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s"
+  },
+  {
+    "binary": "mock_server-f2a4c079ae91f2a3.exe",
+    "environment": "Windows PE under CrossOver",
+    "passed": true,
+    "processExit": 0,
+    "summary": "test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s"
+  }
+]

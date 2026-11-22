@@ -1,0 +1,221 @@
+{
+  "date": "2026-11-22",
+  "files": [
+    {
+      "path": "original-port/PROVENANCE.json",
+      "sha256": "e25fcfe842005056b659c9b610b580ceb167bed1b465f5efdfb047b0a5bf457f"
+    },
+    {
+      "path": "original-port/README.ko.md",
+      "sha256": "1734c1007d08b10d39a59017ae9a49aec16e41590bb63d3751fc173a7594e47a"
+    },
+    {
+      "path": "original-port/app/.cargo/config.toml",
+      "sha256": "0930fe40a9f908fce857e9acabb421354a20b4b9dfc55fe6a9b4bbd84c917c36"
+    },
+    {
+      "path": "original-port/app/.gitignore",
+      "sha256": "f04b900edb73953bd1b35645ce38c5873d988cee901cabe498529629a89d1bc1"
+    },
+    {
+      "path": "original-port/app/Cargo.lock",
+      "sha256": "ca83d9d4c753a09a66dae33bce23050d53cde1ac1f69892014c6c89a57f6ca82"
+    },
+    {
+      "path": "original-port/app/Cargo.toml",
+      "sha256": "3b7adbed464671141d9672e1f95ce6c7785d882b7914a4ec3f567ed3cb3fee49"
+    },
+    {
+      "path": "original-port/app/README.md",
+      "sha256": "5e4f4984582e64d673d2e183d49a15d0ae12518175d9c46dfd4895f36dc26065"
+    },
+    {
+      "path": "original-port/app/build.rs",
+      "sha256": "a7ba6f7833c1d8ae904ec4237b2ec7972248abd79ffaffa3eff1dad0e0175cfb"
+    },
+    {
+      "path": "original-port/app/examples/mock_server.rs",
+      "sha256": "a66b39f881e679b194fe402fac4148d90ea70cc1da0d1927c75fa14ea951b05b"
+    },
+    {
+      "path": "original-port/app/recovered/PROVENANCE.json",
+      "sha256": "e25fcfe842005056b659c9b610b580ceb167bed1b465f5efdfb047b0a5bf457f"
+    },
+    {
+      "path": "original-port/app/recovered/recovered_ard_crypto.cpp",
+      "sha256": "32338dbb1013c78adc08f1dea52c7d0a4a44a69f49cf06025a9832af43de8cf2"
+    },
+    {
+      "path": "original-port/app/recovered/recovered_core.cpp",
+      "sha256": "60c219dd20292a1af26614535f5210566556e04d218e1425cb0b230a06598a17"
+    },
+    {
+      "path": "original-port/app/recovered/recovered_core.h",
+      "sha256": "8ff5a0e835067307c7972ec1081d87625cc1b28021d5e48284ab2a9cb20b7477"
+    },
+    {
+      "path": "original-port/app/recovered/recovered_hdr.hpp",
+      "sha256": "8a9335aca4464b7b62768cf45ff11fb01e5c98224d1bf8353f30859612c8d43b"
+    },
+    {
+      "path": "original-port/app/recovered/unicode_numeric.hpp",
+      "sha256": "e4910842b1fd01195684bb35c204e64f2122678396e0e9b671484419c4c0c8c2"
+    },
+    {
+      "path": "original-port/app/res/app.ico",
+      "sha256": "0e1d09283a90e574d5e3f9149c0c7ca18e054eacdfb3f6467ebe9c2df7a25f0c"
+    },
+    {
+      "path": "original-port/app/res/app.manifest",
+      "sha256": "c921568957b8f35c47906a756eda229c52b736f91b84f84301d97905cd398d09"
+    },
+    {
+      "path": "original-port/app/res/app.png",
+      "sha256": "fa971795645362f082cddce5acdbf47549993a900bd138f1f6df6b72d2801648"
+    },
+    {
+      "path": "original-port/app/res/app.rc",
+      "sha256": "6f6f507ee0a97524f9f8b821fe6a4971f688918b158fb5236a966cc2c18391b1"
+    },
+    {
+      "path": "original-port/app/src/bin/rfbprobe.rs",
+      "sha256": "2407d7930864697d5f04d825b5fe669bcb43355f794fda48ef7657ffec5440c6"
+    },
+    {
+      "path": "original-port/app/src/config.rs",
+      "sha256": "bc99c4ecce805bb155e8346bbca76ae51e597e5d361565d5729948d799e93044"
+    },
+    {
+      "path": "original-port/app/src/keymap.rs",
+      "sha256": "7fe0c8d4ff2b0e4777b24fafa31a34fd77dd3007a304c023834dd3fe71920987"
+    },
+    {
+      "path": "original-port/app/src/lib.rs",
+      "sha256": "38a9038a16761c572a34a6b1efa63c5ffbf96a4325c83bc5e6a3890c38a6767f"
+    },
+    {
+      "path": "original-port/app/src/main.rs",
+      "sha256": "28357cab31e2a93422fde49838d968bb942383b2c6bbfcd82eef156f9e7b60f1"
+    },
+    {
+      "path": "original-port/app/src/recovered.rs",
+      "sha256": "e9f5564ecedf9e7781cb02f39115d2c731cf13ea38d3a8f63e382feec54ffe9f"
+    },
+    {
+      "path": "original-port/app/src/recovered_ffi.rs",
+      "sha256": "8330be30fc109503cb68367283ea308caa01b60290626c3fbf603a8e7ec42a8e"
+    },
+    {
+      "path": "original-port/app/src/rfb/auth.rs",
+      "sha256": "287a76aaf3a1025c1b7863967667e754be2023ff6f70bf3f5327c4b0b26ab261"
+    },
+    {
+      "path": "original-port/app/src/rfb/decode.rs",
+      "sha256": "9f7d526268d9a73b49779b56912731b493735b92d3c0fcf75a263cfe7756b8fa"
+    },
+    {
+      "path": "original-port/app/src/rfb/mod.rs",
+      "sha256": "2bd04a6d16fcb6c89faebbd33549b85351a82780984582a9b6ea0d4704e48ff8"
+    },
+    {
+      "path": "original-port/app/src/rfb/pixel.rs",
+      "sha256": "c677ef28e7fa80740803d62f34d7f42b795810f2b10d21af7dcacd0d752c630b"
+    },
+    {
+      "path": "original-port/app/src/scale.rs",
+      "sha256": "38343f33402a2f54d6e311db240fcf927f36699f234daa72f6734b1cc961c5ca"
+    },
+    {
+      "path": "original-port/app/src/win/connect.rs",
+      "sha256": "9ce51b6b74a6bf13e720072fdc488c9436a472245aa1b7e3cdb6b564290e863f"
+    },
+    {
+      "path": "original-port/app/src/win/cred.rs",
+      "sha256": "3ae591da644147322bbd9b829b5125a8f003c199d3ea99441a42c847a2b08a26"
+    },
+    {
+      "path": "original-port/app/src/win/dialog.rs",
+      "sha256": "49a328cd7740861c8a8fa9169a246a22964bb85c4cfeb5a7e363fbb3d1df249a"
+    },
+    {
+      "path": "original-port/app/src/win/e2e.rs",
+      "sha256": "11c3ae6de92374194fc038c4d34a96af30d39fed61f5f81be5dcf16b0d018ff9"
+    },
+    {
+      "path": "original-port/app/src/win/keyboard.rs",
+      "sha256": "e6fe2f4b7b4d100891520c0e50709ae2564eb8846409877b93010fbc2bc0f993"
+    },
+    {
+      "path": "original-port/app/src/win/mod.rs",
+      "sha256": "ee9e3f590336078f469150f0bc1d2df10e48dc9f101d3e003f6a413824cf1b86"
+    },
+    {
+      "path": "original-port/app/src/win/selftest.rs",
+      "sha256": "deaf6fdf102e84a1e249688a40dd50f3a0a5ab1cfb4e422af48a7517bfa42095"
+    },
+    {
+      "path": "original-port/app/src/win/session.rs",
+      "sha256": "32d1fa3b1e7d6fdb8af674e881ec7bf66ca3489a89375b76acf1b44a4a5e5413"
+    },
+    {
+      "path": "original-port/app/tests/mock_server.rs",
+      "sha256": "05defacc5628bf1e24be97cb12217d789a2e266d1445d2ba18db72381cb87a32"
+    },
+    {
+      "path": "original-port/app/tools/make_icon.py",
+      "sha256": "37f0ccc2f3a041e92a89d5555c14a20792320ad0c2de45a914dff97f67d9841c"
+    },
+    {
+      "path": "original-port/integration-verification/final-status.json",
+      "sha256": "ac14aabb1034a12fa16fd77e1bdc4234d9c2b46317ba9ab548800e2629e67e78"
+    },
+    {
+      "path": "original-port/integration-verification/gui-e2e-bad.json",
+      "sha256": "84df2e0068c2512f07c2f17869d03e58b05bfe620ee85719ddcda64803f62f86"
+    },
+    {
+      "path": "original-port/integration-verification/gui-e2e-good.json",
+      "sha256": "0f2b3f5e230eb2f0f5793a0518b909e6c811879c61f70792433105b3bfe564c2"
+    },
+    {
+      "path": "original-port/integration-verification/platform-source-baseline.json",
+      "sha256": "0f53af2c7a59c8b2e76aea9f2bad97c6f499d721b6a596c4d729050c6f30afa6"
+    },
+    {
+      "path": "original-port/integration-verification/windows-tests.json",
+      "sha256": "ea6f0757709ac4726bdc7e2c832556db9a8616ba546dbb1e8a05710dc24af762"
+    },
+    {
+      "path": "original-port/src/core_cli.cpp",
+      "sha256": "cbf4a6546cac1ba5ff64007f158a247bbbc66e68068f9707845e00eb310b6eb0"
+    },
+    {
+      "path": "original-port/src/recovered_ard_crypto.cpp",
+      "sha256": "c94bfa77690229ce549778b842ddaf58e3f658e2c9e1840f412fe6e33ec8d214"
+    },
+    {
+      "path": "original-port/src/recovered_core.cpp",
+      "sha256": "60c219dd20292a1af26614535f5210566556e04d218e1425cb0b230a06598a17"
+    },
+    {
+      "path": "original-port/src/recovered_core.h",
+      "sha256": "fb38f87ea7db337ec9a7fe00126b35eb7dbef1f2d54f0dd58f8dd22642eff596"
+    },
+    {
+      "path": "original-port/src/recovered_hdr.hpp",
+      "sha256": "8a9335aca4464b7b62768cf45ff11fb01e5c98224d1bf8353f30859612c8d43b"
+    },
+    {
+      "path": "original-port/src/unicode_numeric.hpp",
+      "sha256": "e4910842b1fd01195684bb35c204e64f2122678396e0e9b671484419c4c0c8c2"
+    },
+    {
+      "path": "original-port/verification/oracle-expected.txt",
+      "sha256": "6ec5cf7540b059c9e5f06c8c1a34d36573ca7b506692faa33396100377e0e413"
+    },
+    {
+      "path": "original-port/verification/oracle-input.txt",
+      "sha256": "2ac9874b7128630cf39793805e1563b5c74a409a31830262ced3efde79096404"
+    }
+  ]
+}

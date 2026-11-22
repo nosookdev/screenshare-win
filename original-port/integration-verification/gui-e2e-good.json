@@ -1,0 +1,25 @@
+{
+  "actualSizeMode": true,
+  "authBackend": "recovered-cpp/cng",
+  "authenticated": true,
+  "connectionDialogCreated": true,
+  "firstFrame": {
+    "coloredPixels": true,
+    "height": 600,
+    "width": 960
+  },
+  "fullscreenEntered": true,
+  "fullscreenExited": true,
+  "kind": "application-internal GUI/transport verification",
+  "observeMode": true,
+  "os": "windows",
+  "paintMessages": 7,
+  "passed": true,
+  "realMacLogin": false,
+  "remoteResize": {
+    "height": 450,
+    "width": 720
+  },
+  "scaledFit": true,
+  "securityType": 30
+}
