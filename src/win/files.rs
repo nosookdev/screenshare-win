@@ -7,8 +7,8 @@ use std::process::{Command, Stdio};
 use windows_sys::Win32::Storage::FileSystem::GetShortPathNameW;
 
 use screenshare_core::transfer::{
-    download_args, explain_error, needs_shell_quoting, openssh_major, parse_remote_paths,
-    ssh_args, upload_args, Remote, READ_CLIPBOARD_COMMAND,
+    download_args, explain_error, needs_shell_quoting, normalize_names, openssh_major,
+    parse_remote_paths, remote_basename, ssh_args, upload_args, Remote, READ_CLIPBOARD_COMMAND,
 };
 
 use super::{from_wide, wide};
@@ -141,6 +141,13 @@ pub fn run(req: &Request) -> Result<String, String> {
     };
     let output = spawn("scp.exe", &args, false)?;
     if output.status.success() {
+        // Mac은 한글 이름을 자모를 풀어서 주므로, 받은 항목의 이름을 합친 형태로 바꾼다.
+        if let Job::Download(paths) = job {
+            let dest = downloads_dir();
+            for p in paths {
+                normalize_names(&dest.join(remote_basename(p)));
+            }
+        }
         Ok(summary)
     } else {
         Err(explain_error(&String::from_utf8_lossy(&output.stderr)))

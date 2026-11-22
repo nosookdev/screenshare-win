@@ -3,6 +3,62 @@
 //! 여기에는 명령줄 인자 조립과 문자열 해석처럼 운영체제와 무관한 부분만 둔다.
 //! Mac에 따로 설치할 것은 없고, 전송 내용은 SSH로 암호화된다.
 
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use unicode_normalization::UnicodeNormalization;
+
+/// 한글 자모가 풀린 이름(ㅎㅏㄴㄱㅡㄹ)을 합친 형태(한글)로 바꾼다.
+///
+/// macOS는 파일 이름을 자모를 풀어서(NFD) 저장하고 Windows는 합친 형태(NFC)를
+/// 쓴다. Mac에서 받은 이름을 그대로 두면 Windows에서 자모가 흩어져 보인다.
+pub fn nfc(name: &str) -> String {
+    name.nfc().collect()
+}
+
+/// 같은 이름의 폴더가 이미 있을 때 쓸, 겹치지 않는 이름.
+fn unused_sibling(target: &Path) -> PathBuf {
+    let name = target.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
+    (2..)
+        .map(|i| target.with_file_name(format!("{name} ({i})")))
+        .find(|p| !p.exists())
+        .unwrap_or_else(|| target.to_path_buf())
+}
+
+/// 내려받은 파일·폴더(하위 항목 포함)의 이름을 합친 형태로 바꾼다. 바꾼 개수를 돌려준다.
+pub fn normalize_names(path: &Path) -> usize {
+    let mut renamed = 0;
+    if path.is_dir() {
+        if let Ok(entries) = fs::read_dir(path) {
+            for entry in entries.flatten() {
+                renamed += normalize_names(&entry.path());
+            }
+        }
+    }
+    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+        return renamed;
+    };
+    let fixed = nfc(name);
+    if fixed == name {
+        return renamed;
+    }
+    let mut target = path.with_file_name(&fixed);
+    // 같은 이름의 폴더가 이미 있으면 합치지 않고 다른 이름을 쓴다.
+    // (파일은 scp가 그렇듯 같은 이름을 덮어쓴다.)
+    if path.is_dir() && target.is_dir() && fs::canonicalize(&target).ok() != fs::canonicalize(path).ok() {
+        target = unused_sibling(&target);
+    }
+    if fs::rename(path, &target).is_ok() {
+        renamed += 1;
+    }
+    renamed
+}
+
+/// 원격 경로의 마지막 이름(내려받았을 때 로컬에 생기는 이름).
+pub fn remote_basename(path: &str) -> &str {
+    path.trim_end_matches('/').rsplit('/').next().unwrap_or("")
+}
+
 /// 접속 대상.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Remote {
@@ -202,6 +258,47 @@ mod tests {
         let new = upload_args(&mac(), &files, "/Volumes/My Disk/in/", false);
         assert_eq!(new.last().unwrap(), "192.168.0.5:/Volumes/My Disk/in/");
         assert_eq!(upload_args(&mac(), &files, "", false).last().unwrap(), "192.168.0.5:./");
+    }
+
+    #[test]
+    fn hangul_names_are_composed() {
+        // macOS가 주는 풀린 형태: ㄲㅓㄲㅡㄹㅁㅔㅇㅣㅋㅓ
+        let decomposed = "\u{1101}\u{1165}\u{1101}\u{1173}\u{11af}\u{1106}\u{1166}\u{110b}\u{1175}\u{110f}\u{1165}-20261116-1842";
+        assert_eq!(nfc(decomposed), "꺼끌메이커-20261116-1842");
+        assert_eq!(nfc("already 합쳐짐.txt"), "already 합쳐짐.txt");
+        assert_eq!(remote_basename("/Users/kim/사진/"), "사진");
+        assert_eq!(remote_basename("/Users/kim/a b.txt"), "a b.txt");
+    }
+
+    #[test]
+    fn downloaded_names_are_renamed() {
+        let root = std::env::temp_dir().join(format!("sswin-nfc-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let folder = "\u{1109}\u{1161}\u{110c}\u{1175}\u{11ab}"; // 사진 (풀린 형태)
+        let file = "\u{1112}\u{1161}\u{11ab}.txt"; // 한.txt (풀린 형태)
+        fs::create_dir_all(root.join(folder)).unwrap();
+        fs::write(root.join(folder).join(file), b"x").unwrap();
+        fs::write(root.join("plain.txt"), b"y").unwrap();
+        // 폴더와 그 안의 파일, 두 개의 이름이 바뀐다.
+        assert_eq!(normalize_names(&root.join(folder)), 2);
+        assert_eq!(normalize_names(&root.join("plain.txt")), 0);
+        let names = |dir: &Path| -> Vec<String> {
+            let mut v: Vec<String> = fs::read_dir(dir)
+                .unwrap()
+                .flatten()
+                .map(|e| e.file_name().to_string_lossy().to_string())
+                .collect();
+            v.sort();
+            v
+        };
+        // 이름을 구분하지 않는 파일 시스템(macOS)에서는 저장된 형태가 그대로일 수 있으므로
+        // 합친 형태로 읽었을 때 같은지만 본다. 내용은 유지되어야 한다.
+        let top: Vec<String> = names(&root).iter().map(|n| nfc(n)).collect();
+        assert_eq!(top, vec!["plain.txt".to_string(), "사진".to_string()]);
+        let inner: Vec<String> = names(&root.join("사진")).iter().map(|n| nfc(n)).collect();
+        assert_eq!(inner, vec!["한.txt".to_string()]);
+        assert_eq!(fs::read(root.join("사진").join("한.txt")).unwrap(), b"x");
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
