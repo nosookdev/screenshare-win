@@ -5,6 +5,19 @@
 mod win;
 
 fn main() {
+    // 파일 전송 중 scp가 암호를 물으면 이 프로그램이 다시 실행되어 답한다.
+    #[cfg(windows)]
+    if let Ok(secret) = std::env::var(win::ASKPASS_SECRET_ENV) {
+        let prompt = std::env::args().nth(1).unwrap_or_default();
+        match screenshare_core::transfer::askpass_reply(&prompt, &secret) {
+            Some(answer) => {
+                println!("{answer}");
+                std::process::exit(0);
+            }
+            None => std::process::exit(1),
+        }
+    }
+
     #[cfg(windows)]
     std::process::exit(win::run());
 

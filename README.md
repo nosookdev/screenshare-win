@@ -31,7 +31,31 @@ macOS 기본 앱 `Screen Sharing.app`을 그대로 옮긴 것이 아닙니다. �
 | 입력 | 키보드, 마우스 3버튼, 세로·가로 휠(속도 조절) |
 | 모드 | 제어 모드 / 관찰 모드(입력을 보내지 않음) |
 | 클립보드 | 텍스트 자동 동기화(UTF-8), 직접 보내기, 키 입력으로 보내기 |
+| 파일 전송 | Windows → Mac(끌어다 놓기·파일 선택), Mac → Windows(Finder에서 선택한 항목 가져오기) |
 | 키 보내기 | Spotlight, 앱 전환, Mission Control, 입력 소스 전환, 강제 종료, 화면 잠금 |
+
+### 파일 전송
+
+Mac의 **원격 로그인**(SSH)과 Windows에 기본으로 들어 있는 OpenSSH `scp`를 씁니다. Mac에 설치할 것은 없고, 전송 내용은 암호화됩니다.
+
+준비
+
+- Mac: 시스템 설정 → 일반 → 공유 → **원격 로그인**이 켜져 있어야 합니다.
+- Windows: OpenSSH 클라이언트가 있어야 합니다(Windows 10/11에 기본 포함. 없으면 설정 → 시스템 → 선택적 기능에서 추가).
+- 화면 공유에 **Mac 계정(사용자 이름과 암호)**으로 연결해야 합니다. 같은 계정으로 파일을 주고받습니다. 사용자 이름은 계정의 짧은 이름(홈 폴더 이름)이어야 합니다.
+
+쓰는 법
+
+- **Windows → Mac**: 파일이나 폴더를 세션 창에 끌어다 놓거나, 메뉴 [파일] → [파일을 Mac으로 보내기...]. Mac의 `다운로드` 폴더에 들어갑니다.
+- **Mac → Windows**: 원격 화면의 Finder에서 파일이나 폴더를 선택한 뒤, 메뉴 [파일] → [Mac에서 선택한 항목 가져오기]. Windows의 `다운로드` 폴더에 들어갑니다.
+- 진행 상태와 결과는 세션 창 제목에 표시됩니다.
+
+알아둘 점
+
+- 진행률(%)은 표시하지 않습니다. 큰 파일은 제목의 "보내는 중…"이 "보냈습니다"로 바뀔 때까지 기다리세요.
+- "선택한 항목 가져오기"는 Finder의 경로 이름 복사(Option+Command+C)를 대신 눌러 경로를 알아냅니다. 그래서 Mac 클립보드가 그 경로로 바뀝니다.
+- 처음 접속하는 Mac의 SSH 키는 자동으로 받아 적고(`사용자 폴더\.ssh\known_hosts`), 나중에 같은 주소의 키가 달라지면 전송을 거부합니다.
+- 암호는 저장하지 않고, 전송하는 동안만 `scp` 프로세스의 환경 변수로 넘깁니다.
 
 ### 키 대응
 
@@ -59,6 +83,7 @@ macOS 기본 앱 `Screen Sharing.app`을 그대로 옮긴 것이 아닙니다. �
 
 - `local_ime`: 한글을 Windows 입력기로 조합(기본 `true`, 설정 창에도 있음). `false`면 입력기를 끄고 한/영 키를 Control+Space로 보내는 이전 방식.
 - `wheel_speed`: 휠 한 칸에 보낼 스크롤 횟수(1~50, 기본 5). 설정 창의 "휠 속도"가 2/5/10/20/40 중에서 고르며, 그 사이 값을 쓰려면 여기에 직접 적습니다.
+- `upload_folder`: 보낸 파일을 받을 Mac 폴더(기본 `Downloads`, 홈 폴더 기준). `ssh_port`: SSH 포트(기본 22). `ssh_user`: 파일 전송에 쓸 계정의 짧은 이름(비우면 로그인한 이름).
 - `remote_cursor`: 원격 커서 모양을 로컬 커서로 표시(기본 `true`). 커서가 이상하면 `false`.
 - `keysym_command`, `keysym_option`: Mac이 Command/Option으로 해석하는 키 코드. 기본값은 Alt_L(65513)/Meta_L(65511).
 
@@ -80,7 +105,7 @@ cp target/x86_64-pc-windows-gnu/release/ScreenShare.exe dist/
 ## 시험
 
 ```sh
-cargo test                                   # 단위 21개 + 모의 서버 통합 8개
+cargo test                                   # 단위 27개 + 모의 서버 통합 8개
 cargo run --bin rfbprobe -- <주소>            # 서버가 제시하는 인증 방식 조회(로그인 시도 없음)
 cargo run --bin rfbprobe -- <주소> --user <Mac 사용자> --snapshot out.png   # 실제 로그인 후 화면 한 장 저장
 cargo run --example mock_server -- 5999      # 인증 없는 시험용 서버(받은 입력을 출력)
@@ -112,13 +137,15 @@ cargo run --example mock_server -- 5999      # 인증 없는 시험용 서버(�
 - Alt+V 붙여넣기(위 문제의 영향을 받았음), 마우스 휠, Windows 키 가로채기, 자격 증명 관리자 저장, 100%·150% 배율.
 - 실제 로그인에 쓰인 인증 유형이 30(계정)인지 2(VNC 암호)인지.
 
+- 파일 전송(0.1.7): Wine에서 가짜 `scp`로 실행 흐름·인자·암호 전달만 확인함. 실제 Windows의 OpenSSH와 실제 Mac으로는 확인하지 못함.
+
 **알려진 한계**
 
 - 조합 중인 한글은 Mac의 글자 입력 위치가 아니라 마지막으로 마우스를 클릭한 곳 근처에 보입니다(Mac의 입력 위치를 알 방법이 없음).
 
 ## 지원하지 않는 것
 
-Apple 전용 기능은 공개 규격이 없어 구현하지 않았습니다: 고성능 모드, 파일 전송, 오디오, 가상 디스플레이, Apple 계정으로 연결, 화면 잠금(커튼) 모드. Bonjour 자동 검색도 없습니다. 연결은 암호화되지 않으므로(로그인 암호만 보호됨) 외부망에서는 VPN이나 SSH 터널을 쓰세요.
+Apple 전용 기능은 공개 규격이 없어 구현하지 않았습니다: 고성능 모드, Apple 방식의 파일 끌어 넣기(대신 위의 SSH 방식을 씀), 오디오, 가상 디스플레이, Apple 계정으로 연결, 화면 잠금(커튼) 모드. Bonjour 자동 검색도 없습니다. 연결은 암호화되지 않으므로(로그인 암호만 보호됨) 외부망에서는 VPN이나 SSH 터널을 쓰세요.
 
 ## 구조
 
@@ -127,7 +154,8 @@ src/rfb/        프로토콜 코어: 접속·인증(auth), 픽셀 변환(pixel),
 src/scale.rs    화면 축소·확대
 src/keymap.rs   Windows 가상 키 → 키 코드 변환
 src/config.rs   설정·연결 목록·주소 해석
-src/win/        Windows 화면: 연결 창(connect), 세션 창(session), 키 처리(keyboard), 암호 보관(cred)
+src/transfer.rs 파일 전송용 scp 인자 조립과 오류 안내
+src/win/        Windows 화면: 연결 창(connect), 세션 창(session), 키 처리(keyboard), 암호 보관(cred), 파일 전송 실행(files)
 src/bin/rfbprobe.rs   명령줄 점검 도구
 tests/mock_server.rs  모의 서버 통합 테스트
 ```

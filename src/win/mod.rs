@@ -3,6 +3,7 @@
 mod connect;
 mod cred;
 mod dialog;
+mod files;
 mod keyboard;
 #[cfg(feature = "selftest")]
 mod selftest;
@@ -21,6 +22,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use screenshare_core::config::Config;
+
+pub use files::SECRET_ENV as ASKPASS_SECRET_ENV;
 
 pub const APP_TITLE: &str = "화면 공유";
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");

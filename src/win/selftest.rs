@@ -18,6 +18,15 @@ use super::from_wide;
 
 /// wParam = 저장할 파일 경로를 담은 전역 아톰.
 pub const WM_SELFTEST_SHOT: u32 = WM_APP + 90;
+/// wParam = 끌어다 놓은 것으로 칠 파일 경로를 담은 전역 아톰.
+pub const WM_SELFTEST_DROP: u32 = WM_APP + 91;
+
+/// 전역 아톰에 담긴 문자열.
+pub unsafe fn atom_text(wparam: WPARAM) -> Option<String> {
+    let mut name = [0u16; 260];
+    let n = GlobalGetAtomNameW(wparam as u16, name.as_mut_ptr(), name.len() as i32);
+    (n > 0).then(|| from_wide(&name))
+}
 
 pub unsafe fn shot(hwnd: HWND, wparam: WPARAM) {
     let mut name = [0u16; 260];

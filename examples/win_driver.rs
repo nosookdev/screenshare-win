@@ -6,6 +6,7 @@
 //!   wait:밀리초            창이 나타날 때까지 기다린 뒤 추가 대기
 //!   size:너비x높이         창 크기 변경
 //!   shot:파일.bmp          창이 스스로 그린 내용을 BMP로 저장 (blit:… 은 화면에서 복사)
+//!   idrop:경로             selftest 빌드의 앱에 파일을 끌어다 놓은 것처럼 알림
 //!   ishot:파일.bmp         selftest 빌드의 앱이 자기 창을 직접 저장
 //!   move:x,y  ldown:x,y  lup:x,y  rdown:x,y  rup:x,y   마우스(클라이언트 좌표)
 //!   wheel:델타             휠
@@ -180,6 +181,13 @@ fn main() {
                 "imechar" => {
                     let unit = u32::from_str_radix(value, 16).unwrap();
                     PostMessageW(hwnd, WM_IME_CHAR, unit as WPARAM, 1);
+                }
+                // selftest 빌드의 앱에 파일을 끌어다 놓은 것처럼 알린다.
+                "idrop" => {
+                    let w = wide(value);
+                    let atom = GlobalAddAtomW(w.as_ptr());
+                    SendMessageW(hwnd, WM_APP + 91, atom as WPARAM, 0);
+                    GlobalDeleteAtom(atom);
                 }
                 "cmd" | "click" => {
                     PostMessageW(hwnd, WM_COMMAND, value.parse::<usize>().unwrap(), 0);

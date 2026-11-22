@@ -17,24 +17,37 @@ use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::DataExchange::*;
 use windows_sys::Win32::System::Memory::*;
+use windows_sys::Win32::UI::Controls::Dialogs::{
+    GetOpenFileNameW, OFN_ALLOWMULTISELECT, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR,
+    OPENFILENAMEW,
+};
 use windows_sys::Win32::UI::Controls::*;
 use windows_sys::Win32::UI::Input::Ime::{
     ImmAssociateContext, ImmAssociateContextEx, ImmGetContext, ImmReleaseContext,
     ImmSetCompositionWindow, COMPOSITIONFORM,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
+use windows_sys::Win32::UI::Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, HDROP};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use screenshare_core::config::{Config, Settings};
 use screenshare_core::keymap::{char_keysym, keysym, modifier_keysym, special_keysym, vk};
 use screenshare_core::rfb::{CursorShape, Framebuffer, Reader, Rect, ServerEvent, Writer};
 use screenshare_core::scale::{self, Fit};
+use screenshare_core::transfer::{parse_remote_paths, Remote};
 
 use super::connect::{show_settings, SessionStart};
 use super::keyboard::{self, SystemKeyGrab, WM_HOOK_KEY};
-use super::{app_icon, hinstance, message_box, wide, APP_TITLE};
+use super::files::{self, Job};
+use super::{app_icon, from_wide, hinstance, message_box, wide, APP_TITLE};
 
 const WM_SERVER: u32 = WM_APP + 10;
+/// 파일 전송 스레드가 끝났음을 알린다. lParam = Box<Result<String, String>>.
+const WM_FILES_DONE: u32 = WM_APP + 11;
+/// 제목의 전송 결과 문구를 지우는 타이머.
+const TIMER_STATUS: usize = 1;
+/// "선택한 항목 가져오기"에서 Mac의 응답을 기다리는 타이머.
+const TIMER_FETCH: usize = 2;
 const CLASS_NAME: &str = "ScreenShareWinSession";
 const CF_UNICODETEXT: u32 = 13;
 /// 클립보드로 주고받는 텍스트의 최대 길이(UTF-16 단위).
@@ -60,6 +73,8 @@ const IDM_KEY_FORCE_QUIT: usize = 143;
 const IDM_KEY_LOCK: usize = 144;
 const IDM_KEY_INPUT_SOURCE: usize = 145;
 const IDM_KEY_MISSION: usize = 146;
+const IDM_SEND_FILES: usize = 150;
+const IDM_FETCH: usize = 151;
 const IDM_ABOUT: usize = 190;
 
 /// 읽기 스레드가 화면 스레드에 넘기는 것들.
@@ -116,6 +131,10 @@ enum Deferred {
     About,
     Settings,
     Move(RECT),
+    /// 안내 문구를 보여 준다.
+    Notice(String),
+    /// 보낼 파일을 고르는 창을 띄운다.
+    PickFiles,
 }
 
 struct Session {
@@ -171,6 +190,14 @@ struct Session {
     clip_pending: bool,
     active: bool,
     closing: bool,
+    // 파일 전송
+    remote: Remote,
+    password: String,
+    transfer_busy: bool,
+    /// 제목 표시줄에 덧붙이는 진행·결과 문구.
+    status: Option<String>,
+    /// "선택한 항목 가져오기"를 눌러 Mac이 경로를 보내오길 기다리는 중.
+    fetch_pending: bool,
 }
 
 fn lock_fb(fb: &Mutex<Framebuffer>) -> MutexGuard<'_, Framebuffer> {
@@ -849,6 +876,10 @@ impl Session {
         if self.view_only {
             title.push_str(" [관찰 모드]");
         }
+        if let Some(status) = &self.status {
+            title.push_str("  ·  ");
+            title.push_str(status);
+        }
         let w = wide(&title);
         SetWindowTextW(self.hwnd, w.as_ptr());
     }
@@ -877,6 +908,8 @@ impl Session {
             IDM_KEY_LOCK,
             IDM_KEY_INPUT_SOURCE,
             IDM_KEY_MISSION,
+            IDM_SEND_FILES,
+            IDM_FETCH,
         ] {
             enable(id, !self.view_only);
         }
@@ -937,6 +970,13 @@ impl Session {
             IDM_KEY_LOCK => self.send_combo(&[ctrl, cmd, 'q' as u32]),
             IDM_KEY_INPUT_SOURCE => self.send_combo(&[ctrl, keysym::SPACE]),
             IDM_KEY_MISSION => self.send_combo(&[ctrl, keysym::UP]),
+            IDM_SEND_FILES => {
+                return match self.transfer_ready() {
+                    Ok(()) => Deferred::PickFiles,
+                    Err(m) => Deferred::Notice(m),
+                }
+            }
+            IDM_FETCH => return self.begin_fetch(),
             IDM_ABOUT => return Deferred::About,
             _ => {}
         }
@@ -992,11 +1032,27 @@ impl Session {
                 p.closed.take(),
             )
         };
+        let mut deferred = Deferred::None;
         for ev in events {
             match ev {
                 ServerEvent::Resize { .. } => self.relayout(),
                 ServerEvent::Cursor(shape) => self.set_shape(shape),
                 ServerEvent::CutText(text) => {
+                    if self.fetch_pending {
+                        // "선택한 항목 가져오기"로 요청한 경로가 도착했다.
+                        self.fetch_pending = false;
+                        KillTimer(self.hwnd, TIMER_FETCH);
+                        self.status = None;
+                        self.update_title();
+                        let paths = parse_remote_paths(&text);
+                        deferred = if paths.is_empty() {
+                            Deferred::Notice(
+                                "가져올 항목을 찾지 못했습니다.\nMac의 Finder에서 파일이나 폴더를 선택한 뒤 다시 시도하세요.".into(),
+                            )
+                        } else {
+                            self.start_transfer(Job::Download(paths))
+                        };
+                    }
                     if self.clipboard_sync {
                         let normalized = clip_canonical(&text);
                         if normalized != self.last_remote_clip && write_clipboard(self.hwnd, &normalized) {
@@ -1014,8 +1070,126 @@ impl Session {
                 self.closing = true;
                 Deferred::Close(Some(format!("연결이 끊어졌습니다.\n\n{reason}")))
             }
+            _ => deferred,
+        }
+    }
+
+    // ───────────── 파일 전송 ─────────────
+
+    /// 지금 파일을 보내거나 받을 수 있는지. 안 되면 이유를 돌려준다.
+    fn transfer_ready(&self) -> Result<(), String> {
+        if self.view_only {
+            return Err("관찰 모드에서는 파일을 주고받을 수 없습니다.".into());
+        }
+        if self.remote.user.is_empty() {
+            return Err("파일 전송은 Mac 계정(사용자 이름과 암호)으로 연결했을 때 쓸 수 있습니다.\nVNC 암호만으로 연결했다면 연결 창에서 사용자 이름과 암호를 넣어 다시 연결하세요.".into());
+        }
+        if self.transfer_busy {
+            return Err("이전 파일 전송이 아직 끝나지 않았습니다.".into());
+        }
+        Ok(())
+    }
+
+    unsafe fn start_transfer(&mut self, job: Job) -> Deferred {
+        if let Err(m) = self.transfer_ready() {
+            return Deferred::Notice(m);
+        }
+        let count = match &job {
+            Job::Upload(v) | Job::Download(v) => v.len(),
+        };
+        if count == 0 {
+            return Deferred::None;
+        }
+        self.transfer_busy = true;
+        KillTimer(self.hwnd, TIMER_STATUS);
+        self.status = Some(match &job {
+            Job::Upload(_) => format!("Mac으로 {count}개 항목 보내는 중…"),
+            Job::Download(_) => format!("Mac에서 {count}개 항목 받는 중…"),
+        });
+        self.update_title();
+        let request = files::Request {
+            remote: self.remote.clone(),
+            password: self.password.clone(),
+            job,
+            upload_dir: self.settings.upload_folder.clone(),
+        };
+        let hwnd = self.hwnd as isize;
+        thread::spawn(move || {
+            let raw = Box::into_raw(Box::new(files::run(&request)));
+            // 창이 이미 닫혔다면 결과를 직접 정리한다.
+            if unsafe { PostMessageW(hwnd as HWND, WM_FILES_DONE, 0, raw as LPARAM) } == 0 {
+                drop(unsafe { Box::from_raw(raw) });
+            }
+        });
+        Deferred::None
+    }
+
+    unsafe fn on_files_done(&mut self, result: Result<String, String>) -> Deferred {
+        self.transfer_busy = false;
+        match result {
+            Ok(summary) => {
+                self.status = Some(summary);
+                self.update_title();
+                SetTimer(self.hwnd, TIMER_STATUS, 10_000, None);
+                Deferred::None
+            }
+            Err(message) => {
+                self.status = None;
+                self.update_title();
+                Deferred::Notice(format!("파일을 전송하지 못했습니다.\n\n{message}"))
+            }
+        }
+    }
+
+    /// Mac의 Finder에서 선택한 항목을 가져온다. Finder의 "경로 이름 복사"
+    /// 단축키(Option+Command+C)를 보내고, 클립보드로 돌아오는 경로를 기다린다.
+    unsafe fn begin_fetch(&mut self) -> Deferred {
+        if let Err(m) = self.transfer_ready() {
+            return Deferred::Notice(m);
+        }
+        let mac = self.settings.mac_modifiers();
+        self.fetch_pending = true;
+        self.send_combo(&[mac.option, mac.command, 'c' as u32]);
+        SetTimer(self.hwnd, TIMER_FETCH, 4_000, None);
+        KillTimer(self.hwnd, TIMER_STATUS);
+        self.status = Some("Mac에서 선택한 항목 확인 중…".into());
+        self.update_title();
+        Deferred::None
+    }
+
+    unsafe fn on_timer(&mut self, id: usize) -> Deferred {
+        KillTimer(self.hwnd, id);
+        match id {
+            TIMER_STATUS => {
+                if !self.transfer_busy && !self.fetch_pending {
+                    self.status = None;
+                    self.update_title();
+                }
+                Deferred::None
+            }
+            TIMER_FETCH if self.fetch_pending => {
+                self.fetch_pending = false;
+                self.status = None;
+                self.update_title();
+                Deferred::Notice(
+                    "Mac에서 선택한 항목의 경로를 받지 못했습니다.\nMac의 Finder에서 파일이나 폴더를 선택했는지 확인한 뒤 다시 시도하세요.".into(),
+                )
+            }
             _ => Deferred::None,
         }
+    }
+
+    unsafe fn on_drop(&mut self, hdrop: HDROP) -> Deferred {
+        let count = DragQueryFileW(hdrop, u32::MAX, null_mut(), 0);
+        let mut paths = Vec::new();
+        for i in 0..count {
+            let len = DragQueryFileW(hdrop, i, null_mut(), 0) as usize;
+            let mut buf = vec![0u16; len + 1];
+            DragQueryFileW(hdrop, i, buf.as_mut_ptr(), buf.len() as u32);
+            paths.push(from_wide(&buf));
+        }
+        DragFinish(hdrop);
+        self.start_transfer(Job::Upload(paths))
     }
 
     unsafe fn handle(&mut self, msg: u32, wparam: WPARAM, lparam: LPARAM) -> (Option<LRESULT>, Deferred) {
@@ -1118,6 +1292,12 @@ impl Session {
             }
             WM_DPICHANGED => (Some(0), Deferred::Move(*(lparam as *const RECT))),
             WM_COMMAND if hiword(wparam) == 0 => (Some(0), self.on_command(loword(wparam) as usize)),
+            WM_DROPFILES => (Some(0), self.on_drop(wparam as HDROP)),
+            WM_FILES_DONE => {
+                let result = *Box::from_raw(lparam as *mut Result<String, String>);
+                (Some(0), self.on_files_done(result))
+            }
+            WM_TIMER => (Some(0), self.on_timer(wparam)),
             WM_CLOSE => (Some(0), Deferred::Close(None)),
             WM_DESTROY => {
                 self.closing = true;
@@ -1241,6 +1421,16 @@ unsafe fn run_deferred(cell: &RefCell<Session>, hwnd: HWND, deferred: Deferred) 
                 MB_OK | MB_ICONINFORMATION,
             );
         }
+        Deferred::Notice(text) => {
+            message_box(hwnd, &text, MB_OK | MB_ICONINFORMATION);
+        }
+        Deferred::PickFiles => {
+            let paths = pick_files(hwnd);
+            if !paths.is_empty() {
+                let next = cell.borrow_mut().start_transfer(Job::Upload(paths));
+                run_deferred(cell, hwnd, next);
+            }
+        }
         Deferred::Move(r) => {
             SetWindowPos(
                 hwnd,
@@ -1253,6 +1443,36 @@ unsafe fn run_deferred(cell: &RefCell<Session>, hwnd: HWND, deferred: Deferred) 
             );
             cell.borrow_mut().relayout();
         }
+    }
+}
+
+/// 보낼 파일을 고르는 표준 창. 취소하면 빈 목록.
+unsafe fn pick_files(owner: HWND) -> Vec<String> {
+    let mut buf = vec![0u16; 32 * 1024];
+    let title = wide("Mac으로 보낼 파일 선택");
+    let mut ofn: OPENFILENAMEW = zeroed();
+    ofn.lStructSize = size_of::<OPENFILENAMEW>() as u32;
+    ofn.hwndOwner = owner;
+    ofn.lpstrFile = buf.as_mut_ptr();
+    ofn.nMaxFile = buf.len() as u32;
+    ofn.lpstrTitle = title.as_ptr();
+    ofn.Flags = OFN_EXPLORER | OFN_ALLOWMULTISELECT | OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR;
+    if GetOpenFileNameW(&mut ofn) == 0 {
+        return Vec::new();
+    }
+    // 하나를 고르면 전체 경로 하나, 여럿이면 "폴더\0이름1\0이름2\0\0" 형태다.
+    let parts: Vec<String> = buf
+        .split(|&c| c == 0)
+        .take_while(|p| !p.is_empty())
+        .map(String::from_utf16_lossy)
+        .collect();
+    match parts.len() {
+        0 => Vec::new(),
+        1 => parts,
+        _ => parts[1..]
+            .iter()
+            .map(|name| format!("{}\\{}", parts[0].trim_end_matches('\\'), name))
+            .collect(),
     }
 }
 
@@ -1276,6 +1496,14 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
     #[cfg(feature = "selftest")]
     if msg == super::selftest::WM_SELFTEST_SHOT {
         super::selftest::shot(hwnd, wparam);
+        return 0;
+    }
+    #[cfg(feature = "selftest")]
+    if msg == super::selftest::WM_SELFTEST_DROP {
+        if let Some(path) = super::selftest::atom_text(wparam) {
+            let next = cell.borrow_mut().start_transfer(Job::Upload(vec![path]));
+            run_deferred(cell, hwnd, next);
+        }
         return 0;
     }
     // 처리 도중 다시 들어온 메시지는 기본 처리에 맡긴다.
@@ -1310,6 +1538,13 @@ unsafe fn build_menu() -> HMENU {
     add(m, IDM_SETTINGS, "설정(&S)...");
     sep(m);
     add(m, IDM_DISCONNECT, "연결 끊기(&D)");
+
+    let m = sub("파일(&F)");
+    add(m, IDM_SEND_FILES, "파일을 Mac으로 보내기(&S)...");
+    add(m, IDM_FETCH, "Mac에서 선택한 항목 가져오기(&G)");
+    sep(m);
+    let hint = wide("파일을 이 창에 끌어다 놓아도 Mac으로 보냅니다");
+    AppendMenuW(m, MF_STRING | MF_GRAYED, 0, hint.as_ptr());
 
     let m = sub("보기(&V)");
     add(m, IDM_FIT, "창 크기에 맞춤(&F)");
@@ -1378,7 +1613,7 @@ fn spawn_reader(mut reader: Reader, shared: Arc<Shared>) {
 /// 세션 창을 띄우고 닫힐 때까지 메시지를 처리한다.
 pub fn run(start: SessionStart, config: &mut Config, path: &Path) {
     register_class();
-    let SessionStart { reader, writer, info, host_label } = start;
+    let SessionStart { reader, writer, info, host_label, host, username, password } = start;
     let settings = config.settings.clone();
     let settings_local_ime = settings.local_ime;
     let fb = reader.framebuffer();
@@ -1425,6 +1660,19 @@ pub fn run(start: SessionStart, config: &mut Config, path: &Path) {
             clip_pending: false,
             active: false,
             closing: false,
+            remote: Remote {
+                host,
+                port: config.settings.ssh_port,
+                user: if config.settings.ssh_user.trim().is_empty() {
+                    username
+                } else {
+                    config.settings.ssh_user.trim().to_string()
+                },
+            },
+            password,
+            transfer_busy: false,
+            status: None,
+            fetch_pending: false,
         }));
 
         // 처음 창 크기: 작업 영역의 85% 안에서 원격 화면 비율에 맞춘다.
@@ -1471,6 +1719,7 @@ pub fn run(start: SessionStart, config: &mut Config, path: &Path) {
             ImmAssociateContext(hwnd, null_mut());
         }
         AddClipboardFormatListener(hwnd);
+        DragAcceptFiles(hwnd, 1);
         let shared = Arc::new(Shared { pending: Mutex::new(Pending::default()), hwnd: hwnd as isize });
         {
             let mut s = cell.borrow_mut();

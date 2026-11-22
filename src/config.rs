@@ -33,6 +33,12 @@ pub struct Settings {
     pub view_only: bool,
     /// 휠 한 칸에 보낼 스크롤 횟수(1~50). Mac은 한 번에 조금씩만 움직이므로 여러 번 보낸다.
     pub wheel_speed: u32,
+    /// 파일을 보낼 때 받을 Mac 폴더. 홈 폴더 기준 상대 경로 또는 절대 경로(고급).
+    pub upload_folder: String,
+    /// 파일 전송에 쓰는 SSH 포트(고급).
+    pub ssh_port: u16,
+    /// 파일 전송에 쓸 Mac 계정의 짧은 이름. 비우면 화면 공유 로그인 이름을 쓴다(고급).
+    pub ssh_user: String,
     /// 원격 커서 모양을 받아 로컬 커서로 표시한다(고급). 커서가 이상하면 끈다.
     pub remote_cursor: bool,
     /// 서버가 Command로 해석하는 키심(고급).
@@ -55,6 +61,9 @@ impl Default for Settings {
             clipboard_sync: true,
             view_only: false,
             wheel_speed: 5,
+            upload_folder: "Downloads".into(),
+            ssh_port: 22,
+            ssh_user: String::new(),
             remote_cursor: true,
             keysym_command: mac.command,
             keysym_option: mac.option,

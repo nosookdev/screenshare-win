@@ -197,6 +197,7 @@ fn serve(mut s: TcpStream, w: usize, h: usize) -> std::io::Result<()> {
         }
     });
 
+    let mut command_down = false;
     loop {
         let ty = rd(&mut s, 1)?[0];
         match ty {
@@ -226,6 +227,19 @@ fn serve(mut s: TcpStream, w: usize, h: usize) -> std::io::Result<()> {
                 let m = rd(&mut s, 7)?;
                 let sym = u32::from_be_bytes(m[3..7].try_into().unwrap());
                 println!("키 {} 0x{sym:04x}", if m[0] != 0 { "누름" } else { "뗌  " });
+                if sym == 0xffe9 {
+                    command_down = m[0] != 0;
+                }
+                // Command+c: Finder의 "경로 이름 복사"처럼 선택 항목의 경로를 클립보드로 보낸다.
+                if sym == 0x63 && m[0] != 0 && command_down {
+                    let text = std::env::var("MOCK_COPY_TEXT")
+                        .unwrap_or_else(|_| "/Users/kim/Desktop/보고서 최종.pdf\n/Users/kim/사진".into());
+                    let mut msg = vec![3u8, 0, 0, 0];
+                    msg.extend_from_slice(&(text.len() as u32).to_be_bytes());
+                    msg.extend_from_slice(text.as_bytes());
+                    s.write_all(&msg)?;
+                    println!("클립보드 보냄: {text:?}");
+                }
                 // F12를 누르면 화면 크기를 바꾼다(해상도 변경 시험용).
                 if sym == 0xffc9 && m[0] != 0 {
                     let mut st = state.lock().unwrap();

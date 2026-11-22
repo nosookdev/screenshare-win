@@ -26,6 +26,10 @@ pub struct SessionStart {
     pub writer: Writer,
     pub info: ServerInfo,
     pub host_label: String,
+    /// 파일 전송(SSH)에 다시 쓰는 접속 정보. 메모리에만 둔다.
+    pub host: String,
+    pub username: String,
+    pub password: String,
 }
 
 const ID_LIST: i32 = 100;
@@ -224,8 +228,9 @@ unsafe fn finish_connect(dlg: HWND, st: &mut State, outcome: Box<ConnectOutcome>
             } else {
                 cred::delete(&key);
             }
-            st.pending_password.clear();
+            let password = std::mem::take(&mut st.pending_password);
             let host_label = format_target(&entry.host, entry.port);
+            let (host, username) = (entry.host.clone(), entry.username.clone());
             st.config.remember(entry);
             let _ = st.config.save(st.path);
             st.result = Some(SessionStart {
@@ -233,6 +238,9 @@ unsafe fn finish_connect(dlg: HWND, st: &mut State, outcome: Box<ConnectOutcome>
                 writer,
                 info,
                 host_label,
+                host,
+                username,
+                password,
             });
             EndDialog(dlg, 1);
         }

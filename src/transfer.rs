@@ -1,0 +1,225 @@
+//! 파일 전송: Mac의 "원격 로그인"(SSH)과 Windows에 기본 포함된 OpenSSH `scp`를 쓴다.
+//!
+//! 여기에는 명령줄 인자 조립과 문자열 해석처럼 운영체제와 무관한 부분만 둔다.
+//! Mac에 따로 설치할 것은 없고, 전송 내용은 SSH로 암호화된다.
+
+/// 접속 대상.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Remote {
+    pub host: String,
+    /// SSH 포트(기본 22).
+    pub port: u16,
+    /// Mac 계정의 짧은 이름.
+    pub user: String,
+}
+
+/// `ssh -V` 출력에서 주 버전을 읽는다. 예: "OpenSSH_for_Windows_9.5p1, LibreSSL 3.8.2" → 9.
+pub fn openssh_major(version_output: &str) -> Option<u32> {
+    let token = version_output.split([',', ' ']).next()?;
+    let number = token.rsplit('_').next()?;
+    let digits: String = number.chars().take_while(|c| c.is_ascii_digit()).collect();
+    digits.parse().ok()
+}
+
+/// 9.0 미만의 scp는 원격 경로를 원격 셸이 해석하므로 따옴표로 감싸야 한다.
+/// 9.0부터는 SFTP 방식이라 경로를 그대로 넘긴다(따옴표를 붙이면 이름의 일부가 된다).
+pub fn needs_shell_quoting(major: Option<u32>) -> bool {
+    major.map_or(false, |m| m < 9)
+}
+
+fn shell_quote(path: &str) -> String {
+    format!("'{}'", path.replace('\'', "'\\''"))
+}
+
+fn remote_spec(remote: &Remote, path: &str, quote: bool) -> String {
+    let path = if quote { shell_quote(path) } else { path.to_string() };
+    if remote.host.contains(':') {
+        format!("[{}]:{}", remote.host, path)
+    } else {
+        format!("{}:{}", remote.host, path)
+    }
+}
+
+fn common_args(remote: &Remote) -> Vec<String> {
+    let mut a: Vec<String> = [
+        "-r",
+        "-p",
+        // 처음 보는 Mac의 키는 받아 적고, 전에 본 것과 다르면 거부한다.
+        "-o",
+        "StrictHostKeyChecking=accept-new",
+        "-o",
+        "PreferredAuthentications=publickey,password,keyboard-interactive",
+        "-o",
+        "NumberOfPasswordPrompts=1",
+        "-o",
+        "ConnectTimeout=10",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    a.push("-P".into());
+    a.push(remote.port.to_string());
+    if !remote.user.is_empty() {
+        a.push("-o".into());
+        a.push(format!("User={}", remote.user));
+    }
+    a
+}
+
+/// 로컬 파일·폴더를 Mac의 `dir`(홈 기준 상대 경로 또는 절대 경로)로 올리는 scp 인자.
+pub fn upload_args(remote: &Remote, files: &[String], dir: &str, quote: bool) -> Vec<String> {
+    let mut a = common_args(remote);
+    a.push("--".into());
+    a.extend(files.iter().cloned());
+    let dir = dir.trim().trim_end_matches('/');
+    let target = if dir.is_empty() { ".".to_string() } else { dir.to_string() };
+    a.push(remote_spec(remote, &format!("{target}/"), quote));
+    a
+}
+
+/// Mac의 절대 경로들을 로컬 폴더 `dest`로 내려받는 scp 인자.
+pub fn download_args(remote: &Remote, paths: &[String], dest: &str, quote: bool) -> Vec<String> {
+    let mut a = common_args(remote);
+    a.push("--".into());
+    a.extend(paths.iter().map(|p| remote_spec(remote, p, quote)));
+    a.push(dest.to_string());
+    a
+}
+
+/// Mac 클립보드로 받은 "경로 이름 복사" 결과에서 절대 경로만 골라낸다.
+pub fn parse_remote_paths(clipboard: &str) -> Vec<String> {
+    clipboard
+        .lines()
+        .map(|l| l.trim_matches(|c: char| c == '\r' || c == '\0' || c == ' '))
+        .filter(|l| l.starts_with('/') && l.len() > 1 && !l.contains('\0'))
+        .map(|l| l.to_string())
+        .collect()
+}
+
+/// scp가 암호를 물을 때의 응답. 암호를 묻는 질문에만 답하고, 호스트 키 확인
+/// 같은 다른 질문에는 답하지 않는다.
+pub fn askpass_reply(prompt: &str, secret: &str) -> Option<String> {
+    let p = prompt.to_lowercase();
+    if p.contains("yes/no") || p.contains("fingerprint") || p.contains("passphrase") {
+        return None;
+    }
+    p.contains("password").then(|| secret.to_string())
+}
+
+/// scp 오류 출력을 사용자가 조치할 수 있는 안내로 바꾼다.
+pub fn explain_error(stderr: &str) -> String {
+    let s = stderr.to_lowercase();
+    let hint = if s.contains("connection refused") {
+        "Mac에서 원격 로그인이 꺼져 있습니다. Mac의 시스템 설정 → 일반 → 공유에서 \"원격 로그인\"을 켜세요."
+    } else if s.contains("timed out") || s.contains("no route") || s.contains("unreachable") {
+        "Mac에 닿지 않습니다. 네트워크와 주소를 확인하세요."
+    } else if s.contains("host key verification failed") || s.contains("identification has changed") {
+        "이 주소의 Mac이 전에 접속한 것과 다릅니다. 같은 Mac이 맞다면 Windows의 사용자 폴더\\.ssh\\known_hosts 파일에서 이 주소의 줄을 지우고 다시 시도하세요."
+    } else if s.contains("permission denied") || s.contains("authentication") {
+        "로그인이 거부됐습니다. 사용자 이름은 Mac 계정의 짧은 이름(홈 폴더 이름)이어야 합니다. 화면 공유에는 전체 이름으로도 로그인되지만 파일 전송에는 짧은 이름이 필요합니다."
+    } else if s.contains("no such file") || s.contains("not a directory") {
+        "경로를 찾을 수 없습니다. 파일이 옮겨졌거나 받을 폴더가 없습니다."
+    } else if s.contains("no space") || s.contains("disk quota") {
+        "저장 공간이 부족합니다."
+    } else {
+        "전송하지 못했습니다."
+    };
+    let detail: Vec<&str> = stderr
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.to_lowercase().starts_with("warning: permanently added"))
+        .collect();
+    if detail.is_empty() {
+        hint.to_string()
+    } else {
+        let tail = detail[detail.len().saturating_sub(3)..].join("\n");
+        format!("{hint}\n\n{tail}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mac() -> Remote {
+        Remote { host: "192.168.0.5".into(), port: 22, user: "kim".into() }
+    }
+
+    #[test]
+    fn version_parsing() {
+        assert_eq!(openssh_major("OpenSSH_for_Windows_9.5p1, LibreSSL 3.8.2"), Some(9));
+        assert_eq!(openssh_major("OpenSSH_for_Windows_8.1p1, LibreSSL 3.0.2"), Some(8));
+        assert_eq!(openssh_major("OpenSSH_10.0p2, OpenSSL 3.5"), Some(10));
+        assert_eq!(openssh_major("garbage"), None);
+        assert!(needs_shell_quoting(Some(8)));
+        assert!(!needs_shell_quoting(Some(9)));
+        assert!(!needs_shell_quoting(None));
+    }
+
+    #[test]
+    fn upload_arguments() {
+        let files = vec!["C:\\Users\\me\\보고서 (1).pdf".to_string(), "D:\\사진".to_string()];
+        let a = upload_args(&mac(), &files, "Downloads", false);
+        assert_eq!(a.last().unwrap(), "192.168.0.5:Downloads/");
+        let sep = a.iter().position(|x| x == "--").unwrap();
+        assert_eq!(&a[sep + 1..sep + 3], &files[..]);
+        assert!(a.windows(2).any(|w| w[0] == "-o" && w[1] == "User=kim"));
+        assert!(a.windows(2).any(|w| w[0] == "-P" && w[1] == "22"));
+        assert!(a.contains(&"StrictHostKeyChecking=accept-new".to_string()));
+        // 공백이 있는 폴더: 구버전은 따옴표, 신버전은 그대로.
+        let old = upload_args(&mac(), &files, "/Volumes/My Disk/in/", true);
+        assert_eq!(old.last().unwrap(), "192.168.0.5:'/Volumes/My Disk/in/'");
+        let new = upload_args(&mac(), &files, "/Volumes/My Disk/in/", false);
+        assert_eq!(new.last().unwrap(), "192.168.0.5:/Volumes/My Disk/in/");
+        assert_eq!(upload_args(&mac(), &files, "", false).last().unwrap(), "192.168.0.5:./");
+    }
+
+    #[test]
+    fn download_arguments() {
+        let paths = vec!["/Users/kim/Desktop/a b.txt".to_string(), "/tmp/it's".to_string()];
+        let new = download_args(&mac(), &paths, "C:\\Users\\me\\Downloads", false);
+        assert_eq!(new[new.len() - 3], "192.168.0.5:/Users/kim/Desktop/a b.txt");
+        assert_eq!(new.last().unwrap(), "C:\\Users\\me\\Downloads");
+        let old = download_args(&mac(), &paths, "C:\\d", true);
+        assert_eq!(old[old.len() - 3], "192.168.0.5:'/Users/kim/Desktop/a b.txt'");
+        assert_eq!(old[old.len() - 2], "192.168.0.5:'/tmp/it'\\''s'");
+        let v6 = Remote { host: "fe80::1".into(), port: 2222, user: String::new() };
+        let a = download_args(&v6, &paths[..1], "C:\\d", false);
+        assert_eq!(a[a.len() - 2], "[fe80::1]:/Users/kim/Desktop/a b.txt");
+        assert!(!a.iter().any(|x| x.starts_with("User=")));
+        assert!(a.windows(2).any(|w| w[0] == "-P" && w[1] == "2222"));
+    }
+
+    #[test]
+    fn remote_paths_from_clipboard() {
+        assert_eq!(
+            parse_remote_paths("/Users/kim/a.txt\r\n/Users/kim/폴더/b c.png\n"),
+            vec!["/Users/kim/a.txt", "/Users/kim/폴더/b c.png"]
+        );
+        assert!(parse_remote_paths("그냥 복사한 글\nhello").is_empty());
+        assert!(parse_remote_paths("/").is_empty());
+        assert_eq!(parse_remote_paths("메모\n/tmp/x\0"), vec!["/tmp/x"]);
+    }
+
+    #[test]
+    fn askpass_only_answers_password_prompts() {
+        assert_eq!(askpass_reply("kim@192.168.0.5's password: ", "pw"), Some("pw".into()));
+        assert_eq!(askpass_reply("(kim@mac) Password:", "pw"), Some("pw".into()));
+        assert_eq!(
+            askpass_reply("Are you sure you want to continue connecting (yes/no/[fingerprint])?", "pw"),
+            None
+        );
+        assert_eq!(askpass_reply("Enter passphrase for key 'C:/id_rsa': ", "pw"), None);
+        assert_eq!(askpass_reply("", "pw"), None);
+    }
+
+    #[test]
+    fn error_hints() {
+        assert!(explain_error("ssh: connect to host x port 22: Connection refused").contains("원격 로그인"));
+        assert!(explain_error("kim@x: Permission denied (publickey,password).").contains("짧은 이름"));
+        assert!(explain_error("Host key verification failed.").contains("known_hosts"));
+        let e = explain_error("Warning: Permanently added 'x' to the list of known hosts.\nscp: /a: No such file or directory\n");
+        assert!(e.contains("경로를 찾을 수 없습니다") && e.contains("No such file") && !e.contains("Permanently"));
+        assert_eq!(explain_error(""), "전송하지 못했습니다.");
+    }
+}

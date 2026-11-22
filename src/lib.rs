@@ -7,3 +7,4 @@ pub mod config;
 pub mod keymap;
 pub mod rfb;
 pub mod scale;
+pub mod transfer;
