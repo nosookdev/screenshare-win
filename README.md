@@ -84,6 +84,7 @@ Mac의 **원격 로그인**(SSH)과 Windows에 기본으로 들어 있는 OpenSS
 - 조합 중인 글자는 마우스 포인터 근처의 작은 입력기 창에 보이고, 글자가 완성되면 Mac에 입력됩니다(한 글자 늦게 나타납니다).
 - 영문 상태에서는 글자 키가 자판 위치 기준 영문자로 전달됩니다.
 - "Windows 키와 Alt+Tab을 Mac으로 보내기"를 켜면(기본값) 세션 창이 맨 앞일 때 Win 키, Alt+Tab, Alt+Esc, Ctrl+Esc를 Windows가 아닌 Mac으로 보냅니다. 이를 위해 저수준 키보드 후크를 쓰므로 일부 보안 프로그램이 경고할 수 있습니다. 싫다면 설정에서 끄세요.
+- Windows 입력기가 한글 상태여도 Command·Option·Control을 누른 채 누르는 키는 단축키로 바로 전달됩니다(예: 한글 상태에서 Command+V).
 - CapsLock은 보내지 않고, Windows의 CapsLock 상태로 대소문자를 정합니다.
 
 ### 설정을 바꾸는 곳

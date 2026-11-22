@@ -12,6 +12,7 @@
 //!   wheel:델타             휠
 //!   key:가상키(16진수)     키 누름+뗌      keydown:… / keyup:…
 //!   imechar:16진수         입력기가 완성한 글자 하나를 흉내
+//!   rawdown:가상키,스캔    가상 키와 스캔 코드를 직접 지정(16진수). rawup:… 도 같음
 //!   cmd:메뉴ID             메뉴 명령
 //!   click:컨트롤ID         대화 상자 버튼 누름
 //!   text:컨트롤ID=문자열   대화 상자 입력란 채움
@@ -188,6 +189,18 @@ fn main() {
                     let atom = GlobalAddAtomW(w.as_ptr());
                     SendMessageW(hwnd, WM_APP + 91, atom as WPARAM, 0);
                     GlobalDeleteAtom(atom);
+                }
+                // rawdown:가상키,스캔코드 / rawup:… (둘 다 16진수)
+                "rawdown" | "rawup" => {
+                    let (vk, scan) = value.split_once(',').expect("가상키,스캔코드");
+                    let vk = u32::from_str_radix(vk, 16).unwrap();
+                    let scan = u32::from_str_radix(scan, 16).unwrap();
+                    let down = (scan << 16 | 1) as LPARAM;
+                    if name == "rawdown" {
+                        PostMessageW(hwnd, WM_KEYDOWN, vk as WPARAM, down);
+                    } else {
+                        PostMessageW(hwnd, WM_KEYUP, vk as WPARAM, down | (3 << 30));
+                    }
                 }
                 "cmd" | "click" => {
                     PostMessageW(hwnd, WM_COMMAND, value.parse::<usize>().unwrap(), 0);

@@ -24,7 +24,7 @@ use windows_sys::Win32::UI::Controls::Dialogs::{
 use windows_sys::Win32::UI::Controls::*;
 use windows_sys::Win32::UI::Input::Ime::{
     ImmAssociateContext, ImmAssociateContextEx, ImmGetContext, ImmReleaseContext,
-    ImmSetCompositionWindow, COMPOSITIONFORM,
+    ImmNotifyIME, ImmSetCompositionWindow, COMPOSITIONFORM,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::Shell::{
@@ -53,6 +53,8 @@ const WM_CLIP_DOWN: u32 = WM_APP + 12;
 const TIMER_STATUS: usize = 1;
 /// "선택한 항목 가져오기"에서 Mac의 응답을 기다리는 타이머.
 const TIMER_FETCH: usize = 2;
+/// 다른 프로그램이 클립보드를 잡고 있어 못 읽었을 때 다시 시도하는 타이머.
+const TIMER_CLIP_RETRY: usize = 3;
 const CLASS_NAME: &str = "ScreenShareWinSession";
 const CF_UNICODETEXT: u32 = 13;
 /// 클립보드로 주고받는 텍스트의 최대 길이(UTF-16 단위).
@@ -198,6 +200,8 @@ struct Session {
     /// 같은 순번의 변경 알림은 자기 자신이 만든 것이므로 원격으로 되돌려 보내지 않는다.
     own_clip_seq: u32,
     clip_pending: bool,
+    /// 클립보드 읽기를 다시 시도한 횟수.
+    clip_retries: u32,
     active: bool,
     closing: bool,
     // 파일 전송
@@ -692,6 +696,17 @@ impl Session {
 
     // ───────────── 키보드 ─────────────
 
+    /// Mac의 Command·Option·Control로 보낸 키가 지금 눌려 있는지.
+    fn shortcut_modifier_held(&self) -> bool {
+        let mac = self.settings.mac_modifiers();
+        self.pressed.values().any(|&sym| {
+            sym == mac.command
+                || sym == mac.option
+                || sym == keysym::CONTROL_L
+                || sym == keysym::CONTROL_R
+        })
+    }
+
     fn release_all_keys(&mut self) {
         for (_, sym) in self.pressed.drain() {
             let _ = self.writer.key(false, sym);
@@ -862,7 +877,16 @@ impl Session {
         if !force && self.own_clip_seq != 0 && GetClipboardSequenceNumber() == self.own_clip_seq {
             return;
         }
-        let Some(text) = read_clipboard(self.hwnd) else { return };
+        let Some(text) = read_clipboard(self.hwnd) else {
+            // 복사한 프로그램이 아직 클립보드를 잡고 있을 수 있다. 잠시 뒤 다시 읽는다.
+            if self.clip_retries < 8 {
+                self.clip_retries += 1;
+                self.clip_pending = true;
+                SetTimer(self.hwnd, TIMER_CLIP_RETRY, 120, None);
+            }
+            return;
+        };
+        self.clip_retries = 0;
         let normalized = clip_canonical(&text);
         if !force && (normalized == self.last_remote_clip || normalized == self.last_sent_clip) {
             return;
@@ -1246,6 +1270,13 @@ impl Session {
                 }
                 Deferred::None
             }
+            TIMER_CLIP_RETRY => {
+                KillTimer(self.hwnd, id);
+                if self.clip_pending && self.clipboard_sync && self.active {
+                    self.send_clipboard(false);
+                }
+                Deferred::None
+            }
             TIMER_FETCH => {
                 if !self.fetch_pending {
                     KillTimer(self.hwnd, id);
@@ -1327,7 +1358,22 @@ impl Session {
                 let extended = lparam & (1 << 24) != 0;
                 let down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
                 let repeat = down && lparam & (1 << 30) != 0;
-                let d = self.on_key(wparam as u32, scan, extended, down, repeat);
+                let mut vk_code = wparam as u32;
+                // 한글 입력기가 가져간 키(VK_PROCESSKEY). Mac의 Command·Option·Control을
+                // 누른 채라면 글자 입력이 아니라 단축키이므로, 입력기의 조합을 취소하고
+                // 원래 키로 되돌려 보낸다. (가로챈 Win 키는 입력기가 눌린 줄 모른다.)
+                if down && vk_code == vk::PROCESSKEY && self.shortcut_modifier_held() {
+                    let himc = ImmGetContext(self.hwnd);
+                    if !himc.is_null() {
+                        ImmNotifyIME(himc, 0x0015, 0x0004, 0); // NI_COMPOSITIONSTR, CPS_CANCEL
+                        ImmReleaseContext(self.hwnd, himc);
+                    }
+                    let real = MapVirtualKeyW(scan, 1); // MAPVK_VSC_TO_VK
+                    if real != 0 {
+                        vk_code = real;
+                    }
+                }
+                let d = self.on_key(vk_code, scan, extended, down, repeat);
                 (Some(0), d)
             }
             WM_HOOK_KEY => {
@@ -1769,6 +1815,7 @@ pub fn run(start: SessionStart, config: &mut Config, path: &Path) {
             last_sent_clip: String::new(),
             own_clip_seq: 0,
             clip_pending: false,
+            clip_retries: 0,
             active: false,
             closing: false,
             remote: Remote {
