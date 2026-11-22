@@ -27,7 +27,9 @@ use windows_sys::Win32::UI::Input::Ime::{
     ImmSetCompositionWindow, COMPOSITIONFORM,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
-use windows_sys::Win32::UI::Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, HDROP};
+use windows_sys::Win32::UI::Shell::{
+    DragAcceptFiles, DragFinish, DragQueryFileW, ShellExecuteW, HDROP,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use screenshare_core::config::{Config, Settings};
@@ -76,6 +78,7 @@ const IDM_KEY_MISSION: usize = 146;
 const IDM_SEND_FILES: usize = 150;
 const IDM_FETCH: usize = 151;
 const IDM_ABOUT: usize = 190;
+const IDM_TRANSFER_LOG: usize = 191;
 
 /// 읽기 스레드가 화면 스레드에 넘기는 것들.
 #[derive(Default)]
@@ -194,6 +197,8 @@ struct Session {
     remote: Remote,
     password: String,
     transfer_busy: bool,
+    /// 진행 중인 전송이 보내기인지(끝났을 때 알리는 방식이 다르다).
+    transfer_is_upload: bool,
     /// 제목 표시줄에 덧붙이는 진행·결과 문구.
     status: Option<String>,
     /// "선택한 항목 가져오기"를 눌러 Mac이 경로를 보내오길 기다리는 중.
@@ -979,6 +984,15 @@ impl Session {
                 }
             }
             IDM_FETCH => return self.begin_fetch(),
+            IDM_TRANSFER_LOG => {
+                let path = files::log_path();
+                if !path.is_file() {
+                    return Deferred::Notice("파일 전송 기록이 아직 없습니다.".into());
+                }
+                let file = wide(&path.to_string_lossy());
+                let verb = wide("open");
+                ShellExecuteW(self.hwnd, verb.as_ptr(), file.as_ptr(), null(), null(), SW_SHOWNORMAL);
+            }
             IDM_ABOUT => return Deferred::About,
             _ => {}
         }
@@ -1104,6 +1118,7 @@ impl Session {
             return Deferred::None;
         }
         self.transfer_busy = true;
+        self.transfer_is_upload = matches!(job, Job::Upload(_));
         KillTimer(self.hwnd, TIMER_STATUS);
         self.status = Some(match &job {
             Job::Upload(_) => format!("Mac으로 {count}개 항목 보내는 중…"),
@@ -1132,15 +1147,23 @@ impl Session {
         self.transfer_busy = false;
         match result {
             Ok(summary) => {
-                self.status = Some(summary);
+                self.status = Some(summary.clone());
                 self.update_title();
-                SetTimer(self.hwnd, TIMER_STATUS, 10_000, None);
-                Deferred::None
+                SetTimer(self.hwnd, TIMER_STATUS, 30_000, None);
+                if self.transfer_is_upload {
+                    // 받은 쪽은 탐색기가 열려 바로 보이지만, 보낸 쪽은 Mac의 폴더라
+                    // 눈에 띄지 않으므로 끝났다고 알려 준다.
+                    Deferred::Notice(format!("{summary}."))
+                } else {
+                    Deferred::None
+                }
             }
             Err(message) => {
                 self.status = None;
                 self.update_title();
-                Deferred::Notice(format!("파일을 전송하지 못했습니다.\n\n{message}"))
+                Deferred::Notice(format!(
+                    "파일을 전송하지 못했습니다.\n\n{message}\n\n자세한 기록: 메뉴 [도움말] → [파일 전송 기록 열기]"
+                ))
             }
         }
     }
@@ -1593,6 +1616,8 @@ unsafe fn build_menu() -> HMENU {
     add(m, IDM_CLIP_SYNC, "클립보드 자동 동기화(&A)");
 
     let m = sub("도움말(&H)");
+    add(m, IDM_TRANSFER_LOG, "파일 전송 기록 열기(&L)");
+    sep(m);
     add(m, IDM_ABOUT, "정보(&A)...");
     bar
 }
@@ -1689,6 +1714,7 @@ pub fn run(start: SessionStart, config: &mut Config, path: &Path) {
             },
             password,
             transfer_busy: false,
+            transfer_is_upload: false,
             status: None,
             fetch_pending: false,
             fetch_ticks: 0,

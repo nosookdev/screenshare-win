@@ -7,7 +7,7 @@ use std::process::{Command, Stdio};
 use windows_sys::Win32::Storage::FileSystem::GetShortPathNameW;
 
 use screenshare_core::transfer::{
-    download_args, explain_error, needs_shell_quoting, normalize_names, openssh_major,
+    download_args, explain_error, needs_shell_quoting, nfc, normalize_names, openssh_major,
     parse_remote_paths, remote_basename, ssh_args, upload_args, Remote, READ_CLIPBOARD_COMMAND,
 };
 
@@ -34,6 +34,35 @@ pub struct Request {
     pub job: Job,
     /// 올릴 때 받을 Mac 폴더(홈 기준 상대 경로 또는 절대 경로).
     pub upload_dir: String,
+}
+
+/// 파일 전송 기록 파일. 실패 원인을 나중에 확인할 수 있게 실행한 명령과 결과를 적는다.
+/// 암호는 명령 인자에 없으므로 기록되지 않는다.
+pub fn log_path() -> PathBuf {
+    std::env::var_os("APPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("ScreenShareWin")
+        .join("transfer.log")
+}
+
+fn log(text: &str) {
+    use std::io::Write;
+    let path = log_path();
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    // 너무 커지면 새로 시작한다.
+    if std::fs::metadata(&path).map(|m| m.len() > 512 * 1024).unwrap_or(false) {
+        let _ = std::fs::remove_file(&path);
+    }
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+        let _ = writeln!(f, "[{stamp}] {text}");
+    }
 }
 
 /// scp.exe와 ssh.exe가 있는 폴더.
@@ -75,6 +104,27 @@ fn spaceless(path: PathBuf) -> PathBuf {
 
 /// 전송을 실행하고 끝날 때까지 기다린다. 성공하면 요약 문구, 실패하면 안내 문구.
 pub fn run(req: &Request) -> Result<String, String> {
+    log(&format!(
+        "=== 시작 v{} | {} | 대상 {}@{}:{}",
+        env!("CARGO_PKG_VERSION"),
+        match &req.job {
+            Job::Upload(f) => format!("보내기 {}개", f.len()),
+            Job::Download(p) => format!("받기 {}개", p.len()),
+            Job::DownloadFromClipboard => "받기(Mac 클립보드의 경로)".to_string(),
+        },
+        req.remote.user,
+        req.remote.host,
+        req.remote.port
+    ));
+    let result = run_inner(req);
+    match &result {
+        Ok(summary) => log(&format!("=== 성공: {summary}")),
+        Err(message) => log(&format!("=== 실패: {}", message.replace('\n', " / "))),
+    }
+    result
+}
+
+fn run_inner(req: &Request) -> Result<String, String> {
     let dir = openssh_dir().ok_or_else(|| {
         "Windows에 OpenSSH 클라이언트가 없습니다.\nWindows 설정 → 시스템 → 선택적 기능에서 \"OpenSSH 클라이언트\"를 추가한 뒤 다시 시도하세요.".to_string()
     })?;
@@ -86,13 +136,25 @@ pub fn run(req: &Request) -> Result<String, String> {
         .ok()
         .map(|o| format!("{}{}", String::from_utf8_lossy(&o.stderr), String::from_utf8_lossy(&o.stdout)));
     let quote = needs_shell_quoting(version.as_deref().and_then(openssh_major));
+    log(&format!(
+        "OpenSSH 폴더 {} | 버전 {}",
+        dir.display(),
+        version.as_deref().unwrap_or("알 수 없음").trim()
+    ));
 
     let helper = std::env::current_exe()
         .map(spaceless)
         .map_err(|e| format!("실행 파일 위치를 알 수 없습니다: {e}"))?;
     // 암호는 화면에 묻지 않고 이 프로그램이 대신 답한다.
+    log(&format!(
+        "암호 도우미 {} | 암호 길이 {}",
+        helper.display(),
+        req.password.chars().count()
+    ));
     let spawn = |tool: &str, args: &[String], capture_stdout: bool| {
-        Command::new(dir.join(tool))
+        log(&format!("실행 {tool} {}", args.join(" | ")));
+        let started = std::time::Instant::now();
+        let out = Command::new(dir.join(tool))
             .args(args)
             .env("SSH_ASKPASS", &helper)
             .env("SSH_ASKPASS_REQUIRE", "force")
@@ -102,8 +164,18 @@ pub fn run(req: &Request) -> Result<String, String> {
             .stdout(if capture_stdout { Stdio::piped() } else { Stdio::null() })
             .stderr(Stdio::piped())
             .creation_flags(CREATE_NO_WINDOW)
-            .output()
-            .map_err(|e| format!("{tool}를 실행하지 못했습니다: {e}"))
+            .output();
+        match &out {
+            Ok(o) => log(&format!(
+                "  종료 코드 {:?} | {:.1}초 | 표준 출력 {}바이트 | 오류 출력: {}",
+                o.status.code(),
+                started.elapsed().as_secs_f32(),
+                o.stdout.len(),
+                String::from_utf8_lossy(&o.stderr).trim().replace('\n', " / ")
+            )),
+            Err(e) => log(&format!("  실행 실패: {e}")),
+        }
+        out.map_err(|e| format!("{tool}를 실행하지 못했습니다: {e}"))
     };
 
     let from_clipboard;
@@ -114,6 +186,7 @@ pub fn run(req: &Request) -> Result<String, String> {
                 return Err(explain_error(&String::from_utf8_lossy(&out.stderr)));
             }
             let paths = parse_remote_paths(&String::from_utf8_lossy(&out.stdout));
+            log(&format!("  Mac 클립보드에서 읽은 경로 {}개", paths.len()));
             if paths.is_empty() {
                 return Err("Mac에서 선택한 항목의 경로를 받지 못했습니다.\nMac의 Finder에서 파일이나 폴더를 선택했는지 확인한 뒤 다시 시도하세요.".into());
             }
@@ -146,6 +219,14 @@ pub fn run(req: &Request) -> Result<String, String> {
             let dest = downloads_dir();
             for p in paths {
                 normalize_names(&dest.join(remote_basename(p)));
+            }
+            // 받은 파일이 어디 있는지 바로 보이도록 탐색기에서 선택해 연다.
+            if let Some(first) = paths.first() {
+                let received = dest.join(nfc(remote_basename(first)));
+                let target = if received.exists() { received } else { dest };
+                let _ = Command::new("explorer.exe")
+                    .raw_arg(format!("/select,\"{}\"", target.display()))
+                    .spawn();
             }
         }
         Ok(summary)
