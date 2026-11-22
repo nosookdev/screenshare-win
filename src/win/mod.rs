@@ -23,6 +23,12 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use screenshare_core::config::Config;
 
 pub const APP_TITLE: &str = "화면 공유";
+pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// 제목 표시줄에 쓰는 이름. 어느 빌드인지 바로 알 수 있게 버전을 붙인다.
+pub fn titled() -> String {
+    format!("{APP_TITLE} v{APP_VERSION}")
+}
 /// 리소스 파일(app.rc)의 아이콘 ID.
 const ICON_ID: usize = 1;
 

@@ -833,7 +833,7 @@ impl Session {
     // ───────────── 상태 표시 ─────────────
 
     unsafe fn update_title(&self) {
-        let mut title = format!("{} — {}", self.name, APP_TITLE);
+        let mut title = format!("{} — {}", self.name, super::titled());
         if self.view_only {
             title.push_str(" [관찰 모드]");
         }

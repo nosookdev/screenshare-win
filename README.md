@@ -68,6 +68,8 @@ cp target/x86_64-pc-windows-gnu/release/ScreenShare.exe dist/
 
 아이콘은 `python3 tools/make_icon.py res/app.ico`로 다시 만들 수 있습니다.
 
+버전은 `Cargo.toml`의 `version` 한 곳에서 정합니다. 연결 창과 세션 창의 제목 표시줄, 설정 창 아래, 도움말의 정보, exe 속성에 같은 값이 표시되므로 exe를 새로 만들 때마다 올려 주세요.
+
 ## 시험
 
 ```sh

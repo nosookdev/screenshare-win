@@ -8,6 +8,7 @@ fn main() {
     println!("cargo:rerun-if-changed=res/app.rc");
     println!("cargo:rerun-if-changed=res/app.manifest");
     println!("cargo:rerun-if-changed=res/app.ico");
+    println!("cargo:rerun-if-env-changed=CARGO_PKG_VERSION");
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
@@ -19,7 +20,14 @@ fn main() {
         _ => &["windres"],
     };
     for tool in candidates {
+        let version = |part: &str| env::var(format!("CARGO_PKG_VERSION_{part}")).unwrap_or_else(|_| "0".into());
         let status = Command::new(tool)
+            .arg("-D")
+            .arg(format!("VER_MAJOR={}", version("MAJOR")))
+            .arg("-D")
+            .arg(format!("VER_MINOR={}", version("MINOR")))
+            .arg("-D")
+            .arg(format!("VER_PATCH={}", version("PATCH")))
             .args(["--input", "res/app.rc", "--output-format=coff", "--output"])
             .arg(&out)
             .status();

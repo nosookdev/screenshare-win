@@ -18,7 +18,7 @@ use screenshare_core::keymap::ModifierLayout;
 use screenshare_core::rfb::{self, ConnectOptions, EncodingPreset, Quality, Reader, ServerInfo, Writer};
 
 use super::dialog::{self, DialogTemplate};
-use super::{app_icon, cred, hinstance, message_box, APP_TITLE};
+use super::{app_icon, cred, hinstance, message_box};
 
 /// 연결에 성공해 세션 창으로 넘길 것들.
 pub struct SessionStart {
@@ -79,7 +79,7 @@ pub fn show(
     initial: Option<String>,
     auto_connect: bool,
 ) -> Option<SessionStart> {
-    let mut t = DialogTemplate::new(APP_TITLE, 264, 222, true);
+    let mut t = DialogTemplate::new(&super::titled(), 264, 222, true);
     t.label("최근 연결(&R):", 0xFFFF, 7, 7, 250, 8);
     t.listbox(ID_LIST as u16, 7, 18, 250, 62);
     t.label("연결 대상(&H):", 0xFFFF, 7, 89, 62, 8);
@@ -396,6 +396,7 @@ pub fn show_settings(owner: HWND, settings: &mut Settings) -> bool {
     t.group("기타", 7, 149, 236, 52);
     t.checkbox("클립보드 텍스트 자동 동기화(&C)", ID_CLIPBOARD as u16, 15, 163, 220, 10);
     t.checkbox("관찰 모드로 시작 (키보드·마우스를 보내지 않음)(&O)", ID_VIEW_ONLY as u16, 15, 178, 220, 10);
+    t.text(&format!("버전 {}", super::APP_VERSION), 0xFFFF, 9, 214, 120, 8);
     t.button("확인", IDOK as u16, 139, 211, 50, 14, true);
     t.button("취소", IDCANCEL as u16, 193, 211, 50, 14, false);
     unsafe {

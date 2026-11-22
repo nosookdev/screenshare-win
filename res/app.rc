@@ -1,9 +1,14 @@
 1 ICON "res/app.ico"
 1 24 "res/app.manifest"
 
+// 버전 숫자는 build.rs가 Cargo.toml의 version에서 넘겨준다.
+#define STR(x) #x
+#define XSTR(x) STR(x)
+#define VER_TEXT XSTR(VER_MAJOR.VER_MINOR.VER_PATCH)
+
 1 VERSIONINFO
-FILEVERSION 0,1,0,0
-PRODUCTVERSION 0,1,0,0
+FILEVERSION VER_MAJOR,VER_MINOR,VER_PATCH,0
+PRODUCTVERSION VER_MAJOR,VER_MINOR,VER_PATCH,0
 FILEOS 0x40004
 FILETYPE 0x1
 BEGIN
@@ -13,8 +18,8 @@ BEGIN
     BEGIN
       VALUE "FileDescription", "Screen Share for Windows"
       VALUE "ProductName", "Screen Share for Windows"
-      VALUE "FileVersion", "0.1.0"
-      VALUE "ProductVersion", "0.1.0"
+      VALUE "FileVersion", VER_TEXT
+      VALUE "ProductVersion", VER_TEXT
       VALUE "OriginalFilename", "ScreenShare.exe"
     END
   END
