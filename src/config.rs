@@ -160,7 +160,7 @@ impl SavedConnection {
 
     /// 자격 증명 관리자에서 쓰는 키.
     pub fn credential_key(&self) -> String {
-        format!("ScreenShareWin:{}:{}", self.host.to_lowercase(), self.port)
+        credential_key_for(&self.host, self.port)
     }
 }
 
@@ -199,6 +199,25 @@ impl Config {
         self.connections.insert(0, entry);
         self.connections.truncate(30);
     }
+}
+
+/// 자격 증명 관리자에 저장할 때 붙이는 이름의 앞부분.
+pub const CREDENTIAL_PREFIX: &str = "ScreenShareWin:";
+
+/// 주소와 포트에 해당하는 자격 증명 이름.
+pub fn credential_key_for(host: &str, port: u16) -> String {
+    format!("{CREDENTIAL_PREFIX}{}:{}", host.to_lowercase(), port)
+}
+
+/// 자격 증명 이름에서 주소와 포트를 되찾는다. 이 프로그램이 만든 이름이 아니면 `None`.
+pub fn parse_credential_key(key: &str) -> Option<(String, u16)> {
+    let rest = key.strip_prefix(CREDENTIAL_PREFIX)?;
+    // IPv6 주소에는 콜론이 들어 있으므로 마지막 콜론 뒤만 포트로 본다.
+    let (host, port) = rest.rsplit_once(':')?;
+    if host.is_empty() {
+        return None;
+    }
+    Some((host.to_string(), port.parse().ok()?))
 }
 
 /// 사용자가 입력한 연결 대상.
@@ -299,6 +318,26 @@ mod tests {
         assert_eq!(parse_target("http://host"), None);
         assert_eq!(parse_target("host:99999"), None);
         assert_eq!(parse_target("bad host"), None);
+    }
+
+    #[test]
+    fn credential_keys_round_trip() {
+        assert_eq!(credential_key_for("MacMini.local", 5900), "ScreenShareWin:macmini.local:5900");
+        assert_eq!(
+            parse_credential_key("ScreenShareWin:192.168.0.5:5901"),
+            Some(("192.168.0.5".to_string(), 5901))
+        );
+        assert_eq!(
+            parse_credential_key(&credential_key_for("fe80::1", 5900)),
+            Some(("fe80::1".to_string(), 5900))
+        );
+        // 다른 프로그램의 자격 증명이나 깨진 이름은 받아들이지 않는다.
+        assert_eq!(parse_credential_key("git:https://github.com"), None);
+        assert_eq!(parse_credential_key("ScreenShareWin:host"), None);
+        assert_eq!(parse_credential_key("ScreenShareWin::5900"), None);
+        assert_eq!(parse_credential_key("ScreenShareWin:host:notaport"), None);
+        let c = SavedConnection { host: "A".into(), port: 5900, ..Default::default() };
+        assert_eq!(parse_credential_key(&c.credential_key()), Some(("a".to_string(), 5900)));
     }
 
     #[test]

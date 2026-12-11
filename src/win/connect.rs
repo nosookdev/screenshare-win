@@ -5,15 +5,19 @@ use std::ptr::null_mut;
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use windows_sys::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     DialogBoxIndirectParamW, EndDialog, GetWindowLongPtrW, PostMessageW, SendMessageW,
     SetWindowLongPtrW, GWLP_USERDATA, ICON_BIG, ICON_SMALL, IDCANCEL, IDOK, MB_ICONWARNING,
     MB_OK, WM_APP, WM_CLOSE, WM_COMMAND, WM_INITDIALOG, WM_SETICON,
+    AppendMenuW, CreatePopupMenu, DestroyMenu, GetWindowRect, SetForegroundWindow, TrackPopupMenu,
+    MF_STRING, TPM_LEFTALIGN, TPM_RETURNCMD, TPM_TOPALIGN,
 };
 
-use screenshare_core::config::{format_target, parse_target, Config, SavedConnection, Settings};
+use screenshare_core::config::{
+    credential_key_for, format_target, parse_target, Config, SavedConnection, Settings,
+};
 use screenshare_core::keymap::ModifierLayout;
 use screenshare_core::rfb::{self, ConnectOptions, EncodingPreset, Quality, Reader, ServerInfo, Writer};
 
@@ -41,6 +45,7 @@ const ID_STATUS: i32 = 105;
 const ID_SETTINGS: i32 = 106;
 const ID_DELETE: i32 = 107;
 const ID_HINT: i32 = 108;
+const ID_LOAD: i32 = 109;
 
 const WM_CONNECT_RESULT: u32 = WM_APP + 1;
 
@@ -83,7 +88,7 @@ pub fn show(
     initial: Option<String>,
     auto_connect: bool,
 ) -> Option<SessionStart> {
-    let mut t = DialogTemplate::new(&super::titled(), 264, 222, true);
+    let mut t = DialogTemplate::new(&super::titled(), 264, 240, true);
     t.label("최근 연결(&R):", 0xFFFF, 7, 7, 250, 8);
     t.listbox(ID_LIST as u16, 7, 18, 250, 62);
     t.label("연결 대상(&H):", 0xFFFF, 7, 89, 62, 8);
@@ -94,11 +99,12 @@ pub fn show(
     t.label("암호(&P):", 0xFFFF, 7, 136, 62, 8);
     t.edit(ID_PASS as u16, 72, 134, 185, 13, dialog::ES_PASSWORD);
     t.checkbox("암호를 Windows 자격 증명 관리자에 저장(&M)", ID_SAVE as u16, 72, 151, 185, 10);
-    t.text("", ID_STATUS as u16, 7, 167, 250, 26);
-    t.button("설정(&S)...", ID_SETTINGS as u16, 7, 201, 50, 14, false);
-    t.button("목록에서 삭제(&D)", ID_DELETE as u16, 61, 201, 66, 14, false);
-    t.button("연결", IDOK as u16, 153, 201, 50, 14, true);
-    t.button("닫기", IDCANCEL as u16, 207, 201, 50, 14, false);
+    t.button("저장된 자격 증명 불러오기(&L)...", ID_LOAD as u16, 72, 165, 118, 14, false);
+    t.text("", ID_STATUS as u16, 7, 185, 250, 26);
+    t.button("설정(&S)...", ID_SETTINGS as u16, 7, 219, 50, 14, false);
+    t.button("목록에서 삭제(&D)", ID_DELETE as u16, 61, 219, 66, 14, false);
+    t.button("연결", IDOK as u16, 153, 219, 50, 14, true);
+    t.button("닫기", IDCANCEL as u16, 207, 219, 50, 14, false);
 
     let mut state = State {
         config,
@@ -148,8 +154,89 @@ unsafe fn fill_fields(dlg: HWND, c: &SavedConnection) {
     dialog::set_checked(dlg, ID_SAVE, c.password_saved);
 }
 
+/// 저장된 자격 증명 하나를 입력란에 채운다. `replace_user`가 꺼져 있으면
+/// 이미 적혀 있는 사용자 이름은 그대로 둔다.
+unsafe fn apply_saved(dlg: HWND, saved: &cred::Saved, replace_user: bool) -> bool {
+    let Some((username, password)) = cred::load_full(&saved.key) else {
+        return false;
+    };
+    dialog::set_text(dlg, ID_HOST, &format_target(&saved.host, saved.port));
+    if replace_user || dialog::get_text(dlg, ID_USER).trim().is_empty() {
+        dialog::set_text(dlg, ID_USER, &username);
+    }
+    dialog::set_text(dlg, ID_PASS, &password);
+    dialog::set_checked(dlg, ID_SAVE, true);
+    true
+}
+
+fn saved_label(saved: &cred::Saved) -> String {
+    let target = format_target(&saved.host, saved.port);
+    if saved.username.is_empty() {
+        target
+    } else {
+        format!("{}@{}", saved.username, target)
+    }
+}
+
+/// [저장된 자격 증명 불러오기]: 이 프로그램이 자격 증명 관리자에 저장한 것 중에서
+/// 입력한 주소와 맞는 것을 채우고, 맞는 것이 없으면 목록에서 고르게 한다.
+unsafe fn load_saved(dlg: HWND) {
+    let all = cred::list();
+    if all.is_empty() {
+        dialog::set_text(
+            dlg,
+            ID_STATUS,
+            "저장된 자격 증명이 없습니다. 연결할 때 \"암호를 Windows 자격 증명 관리자에 저장\"을 체크하면 저장됩니다.",
+        );
+        return;
+    }
+    let typed = parse_target(&dialog::get_text(dlg, ID_HOST))
+        .map(|t| credential_key_for(&t.host, t.port));
+    let matched = typed.and_then(|key| all.iter().position(|s| s.key == key));
+    let index = match matched {
+        Some(i) => i,
+        None if all.len() == 1 => 0,
+        None => {
+            // 버튼 바로 아래에 목록을 띄워 고르게 한다.
+            let menu = CreatePopupMenu();
+            for (i, saved) in all.iter().enumerate() {
+                let label = super::wide(&saved_label(saved));
+                AppendMenuW(menu, MF_STRING, i + 1, label.as_ptr());
+            }
+            let mut rc: RECT = std::mem::zeroed();
+            GetWindowRect(dialog::item(dlg, ID_LOAD), &mut rc);
+            SetForegroundWindow(dlg);
+            let chosen = TrackPopupMenu(
+                menu,
+                TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN,
+                rc.left,
+                rc.bottom,
+                0,
+                dlg,
+                std::ptr::null(),
+            );
+            DestroyMenu(menu);
+            if chosen <= 0 {
+                return;
+            }
+            chosen as usize - 1
+        }
+    };
+    let saved = &all[index];
+    if apply_saved(dlg, saved, true) {
+        dialog::set_text(
+            dlg,
+            ID_STATUS,
+            &format!("저장된 자격 증명을 불러왔습니다: {}", saved_label(saved)),
+        );
+        SetFocus(dialog::item(dlg, IDOK));
+    } else {
+        dialog::set_text(dlg, ID_STATUS, "자격 증명을 읽지 못했습니다.");
+    }
+}
+
 unsafe fn set_busy(dlg: HWND, busy: bool) {
-    for id in [ID_LIST, ID_HOST, ID_USER, ID_PASS, ID_SAVE, ID_SETTINGS, ID_DELETE, IDOK] {
+    for id in [ID_LIST, ID_HOST, ID_USER, ID_PASS, ID_SAVE, ID_LOAD, ID_SETTINGS, ID_DELETE, IDOK] {
         EnableWindow(dialog::item(dlg, id), (!busy) as i32);
     }
     dialog::set_text(dlg, IDCANCEL, if busy { "취소" } else { "닫기" });
@@ -169,7 +256,21 @@ unsafe fn begin_connect(dlg: HWND, st: &mut State) {
             dialog::set_text(dlg, ID_USER, &username);
         }
     }
-    let password = dialog::get_text(dlg, ID_PASS);
+    let mut password = dialog::get_text(dlg, ID_PASS);
+    // 암호를 비워 둔 채 연결하면 이 주소로 저장해 둔 자격 증명을 쓴다.
+    if password.is_empty() {
+        if let Some((saved_user, saved_password)) =
+            cred::load_full(&credential_key_for(&target.host, target.port))
+        {
+            if username.is_empty() {
+                username = saved_user;
+                dialog::set_text(dlg, ID_USER, &username);
+            }
+            password = saved_password;
+            dialog::set_text(dlg, ID_PASS, &password);
+            dialog::set_checked(dlg, ID_SAVE, true);
+        }
+    }
     let mut opts = ConnectOptions::new(target.host.clone(), target.port);
     opts.username = username.clone();
     opts.password = password.clone();
@@ -266,6 +367,13 @@ unsafe extern "system" fn connect_proc(dlg: HWND, msg: u32, wparam: WPARAM, lpar
                     if let Some(t) = parse_target(&initial) {
                         dialog::set_text(dlg, ID_HOST, &format_target(&t.host, t.port));
                         dialog::set_text(dlg, ID_USER, &t.username.unwrap_or_default());
+                        // 명령줄로 받은 주소에도 저장해 둔 자격 증명을 채운다.
+                        if let Some(saved) = cred::list()
+                            .into_iter()
+                            .find(|s| s.key == credential_key_for(&t.host, t.port))
+                        {
+                            apply_saved(dlg, &saved, false);
+                        }
                     }
                 } else if let Some(first) = st.config.connections.first() {
                     dialog::send(dlg, ID_LIST, LB_SETCURSEL, 0, 0);
@@ -331,6 +439,7 @@ unsafe extern "system" fn connect_proc(dlg: HWND, msg: u32, wparam: WPARAM, lpar
                         }
                     }
                 }
+                ID_LOAD => load_saved(dlg),
                 ID_DELETE => {
                     let sel = dialog::send(dlg, ID_LIST, LB_GETCURSEL, 0, 0);
                     if sel >= 0 && (sel as usize) < st.config.connections.len() {

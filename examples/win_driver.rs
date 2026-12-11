@@ -16,7 +16,7 @@
 //!   hookkey:가상키,스캔,뗌  가로챈 키(Win 등) 알림을 흉내(16진수, 뗌은 0/1)
 //!   cmd:메뉴ID             메뉴 명령
 //!   click:컨트롤ID         대화 상자 버튼 누름
-//!   text:컨트롤ID=문자열   대화 상자 입력란 채움
+//!   text:컨트롤ID=문자열   대화 상자 입력란 채움       gettext:컨트롤ID  글자 읽기
 //!   combo:컨트롤ID=번호    콤보 상자 항목 선택      check:컨트롤ID  체크박스 누름
 //!   close                  창 닫기
 
@@ -218,8 +218,19 @@ fn main() {
                     let (id, index) = value.split_once('=').expect("ID=번호");
                     SendDlgItemMessageW(hwnd, id.parse().unwrap(), 0x014E, index.parse().unwrap(), 0);
                 }
+                // 체크 상태를 직접 지정한다(창이 맨 앞이 아니어도 동작). setcheck:ID=0|1
+                "setcheck" => {
+                    let (id, on) = value.split_once('=').expect("ID=0|1");
+                    SendDlgItemMessageW(hwnd, id.parse().unwrap(), 0x00F1, on.parse().unwrap(), 0);
+                }
                 "check" => {
                     SendDlgItemMessageW(hwnd, value.parse().unwrap(), 0x00F5, 0, 0);
+                }
+                // 대화 상자 컨트롤의 글자를 읽어 출력한다(암호 입력란은 읽지 않는다).
+                "gettext" => {
+                    let mut buf = [0u16; 512];
+                    let n = GetDlgItemTextW(hwnd, value.parse().unwrap(), buf.as_mut_ptr(), buf.len() as i32);
+                    println!("text[{value}]={}", String::from_utf16_lossy(&buf[..n as usize]));
                 }
                 "text" => {
                     let (id, text) = value.split_once('=').expect("ID=문자열");
