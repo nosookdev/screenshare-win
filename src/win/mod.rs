@@ -19,7 +19,8 @@ use windows_sys::Win32::UI::Controls::{
     InitCommonControlsEx, ICC_STANDARD_CLASSES, INITCOMMONCONTROLSEX,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    LoadIconW, MessageBoxW, HICON, MESSAGEBOX_STYLE,
+    LoadIconW, MessageBoxW, HICON, IDYES, MB_DEFBUTTON2, MB_ICONWARNING, MB_SETFOREGROUND,
+    MB_TOPMOST, MB_YESNO, MESSAGEBOX_STYLE,
 };
 
 use screenshare_core::config::Config;
@@ -59,6 +60,22 @@ pub fn message_box(owner: HWND, text: &str, style: MESSAGEBOX_STYLE) -> i32 {
     let text = wide(text);
     let title = wide(APP_TITLE);
     unsafe { MessageBoxW(owner, text.as_ptr(), title.as_ptr(), style) }
+}
+
+/// 처음 보는 Mac의 지문을 보여 주고 연결할지 묻는다(암호 도우미로 실행됐을 때).
+pub fn confirm_host_key(prompt: &str) -> bool {
+    let shown = screenshare_core::transfer::host_key_fingerprint(prompt).unwrap_or(prompt);
+    let text = format!(
+        "처음 연결하는 Mac입니다. 아래 지문이 그 Mac의 것과 같은지 확인하세요.\n\n{shown}\n\n\
+         Mac의 터미널에서 다음 명령으로 볼 수 있습니다. 화면에 나온 종류(ED25519, ECDSA, RSA) 중 하나와 같으면 됩니다.\n\
+         for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf $f; done\n\n\
+         지문이 다르면 다른 컴퓨터가 끼어든 것일 수 있습니다. 이 Mac을 신뢰하고 연결할까요?"
+    );
+    message_box(
+        std::ptr::null_mut(),
+        &text,
+        MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_SETFOREGROUND | MB_TOPMOST,
+    ) == IDYES
 }
 
 fn config_path() -> PathBuf {

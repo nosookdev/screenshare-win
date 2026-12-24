@@ -834,3 +834,49 @@ fn malformed_server_data_is_rejected() {
         assert!(matches!(r, Err(RfbError::Protocol(_))), "{name}: {r:?}");
     }
 }
+
+/// 입력한 자격 증명보다 약한 인증만 내세우는 서버에는 아무것도 보내지 않고 끊는다.
+#[test]
+fn weaker_auth_is_refused() {
+    let cases: [(&[u8], &str, &str); 4] =
+        [(&[1], USER, PASS), (&[1, 2], USER, PASS), (&[2], USER, PASS), (&[1], "", VNC_PASS)];
+    for (offered, user, pass) in cases {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let offered = offered.to_vec();
+        let t = thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            s.write_all(b"RFB 003.889\n").unwrap();
+            rd(&mut s, 12);
+            s.write_all(&[offered.len() as u8]).unwrap();
+            s.write_all(&offered).unwrap();
+            s.read(&mut [0u8; 1]).unwrap_or(0)
+        });
+        assert!(matches!(rfb::connect(&options(port, user, pass)), Err(RfbError::Auth(_))));
+        assert_eq!(t.join().unwrap(), 0);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn tunnel_relays_and_reports_failure() {
+    use screenshare_core::tunnel;
+    use std::process::Command;
+    // cat은 받은 것을 그대로 돌려주므로 양방향 중계를 확인할 수 있다.
+    let mut t = tunnel::open(Command::new("cat")).unwrap();
+    let data: Vec<u8> = (0..3_000_000u32).map(|i| (i * 7 >> 3) as u8).collect();
+    let mut w = t.stream.try_clone().unwrap();
+    let copy = data.clone();
+    let writer = thread::spawn(move || w.write_all(&copy).unwrap());
+    assert_eq!(rd(&mut t.stream, data.len()), data);
+    writer.join().unwrap();
+    // 소켓을 끊으면 자식 프로세스도 끝난다.
+    t.stream.shutdown(std::net::Shutdown::Both).unwrap();
+    assert!(t.failure().is_some());
+
+    let mut c = Command::new("sh");
+    c.args(["-c", "echo 'Permission denied' >&2; exit 255"]);
+    let mut t = tunnel::open(c).unwrap();
+    assert_eq!(t.stream.read(&mut [0u8; 1]).unwrap_or(0), 0);
+    assert!(t.failure().unwrap().contains("Permission denied"));
+}

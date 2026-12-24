@@ -9,6 +9,11 @@ fn main() {
     #[cfg(windows)]
     if let Ok(secret) = std::env::var(win::ASKPASS_SECRET_ENV) {
         let prompt = std::env::args().nth(1).unwrap_or_default();
+        if screenshare_core::transfer::is_host_key_prompt(&prompt) {
+            let accepted = win::confirm_host_key(&prompt);
+            println!("{}", if accepted { "yes" } else { "no" });
+            std::process::exit(if accepted { 0 } else { 1 });
+        }
         match screenshare_core::transfer::askpass_reply(&prompt, &secret) {
             Some(answer) => {
                 println!("{answer}");

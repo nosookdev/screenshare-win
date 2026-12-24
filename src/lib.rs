@@ -8,3 +8,4 @@ pub mod keymap;
 pub mod rfb;
 pub mod scale;
 pub mod transfer;
+pub mod tunnel;

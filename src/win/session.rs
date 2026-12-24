@@ -205,6 +205,8 @@ struct Session {
     active: bool,
     closing: bool,
     // 파일 전송
+    /// 화면 통신이 SSH로 암호화되어 있는지.
+    encrypted: bool,
     remote: Remote,
     password: String,
     transfer_busy: bool,
@@ -949,6 +951,9 @@ impl Session {
 
     unsafe fn update_title(&self) {
         let mut title = format!("{} — {}", self.name, super::titled());
+        if !self.encrypted {
+            title.push_str(" [암호화 안 됨]");
+        }
         if self.view_only {
             title.push_str(" [관찰 모드]");
         }
@@ -1085,7 +1090,8 @@ impl Session {
     unsafe fn apply_settings(&mut self, new: Settings) -> bool {
         let needs_reconnect = new.quality != self.settings.quality
             || new.encodings != self.settings.encodings
-            || new.remote_cursor != self.settings.remote_cursor;
+            || new.remote_cursor != self.settings.remote_cursor
+            || new.use_ssh_tunnel != self.settings.use_ssh_tunnel;
         if new.local_ime != self.settings.local_ime {
             if new.local_ime {
                 // 떼어 냈던 기본 입력기를 다시 붙인다.
@@ -1557,7 +1563,7 @@ unsafe fn run_deferred(cell: &RefCell<Session>, hwnd: HWND, deferred: Deferred) 
                 if needs_reconnect {
                     message_box(
                         hwnd,
-                        "품질과 전송 방식은 다음 연결부터 적용됩니다.\n나머지 설정은 바로 적용했습니다.",
+                        "품질, 전송 방식, 암호화 여부는 다음 연결부터 적용됩니다.\n나머지 설정은 바로 적용했습니다.",
                         MB_OK | MB_ICONINFORMATION,
                     );
                 }
@@ -1771,7 +1777,7 @@ fn spawn_reader(mut reader: Reader, shared: Arc<Shared>) {
 /// 세션 창을 띄우고 닫힐 때까지 메시지를 처리한다.
 pub fn run(start: SessionStart, config: &mut Config, path: &Path) {
     register_class();
-    let SessionStart { reader, writer, info, host_label, host, username, password } = start;
+    let SessionStart { reader, writer, info, host_label, host, username, password, encrypted } = start;
     let settings = config.settings.clone();
     let settings_local_ime = settings.local_ime;
     let fb = reader.framebuffer();
@@ -1821,15 +1827,8 @@ pub fn run(start: SessionStart, config: &mut Config, path: &Path) {
             clip_retries: 0,
             active: false,
             closing: false,
-            remote: Remote {
-                host,
-                port: config.settings.ssh_port,
-                user: if config.settings.ssh_user.trim().is_empty() {
-                    username
-                } else {
-                    config.settings.ssh_user.trim().to_string()
-                },
-            },
+            encrypted,
+            remote: config.settings.ssh_remote(&host, &username),
             password,
             transfer_busy: false,
             transfer_is_upload: false,

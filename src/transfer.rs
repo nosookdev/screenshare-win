@@ -100,9 +100,9 @@ fn remote_spec(remote: &Remote, path: &str, quote: bool) -> String {
 fn common_args(remote: &Remote, keep_dates: bool) -> Vec<String> {
     let mut a: Vec<String> = [
         "-r",
-        // 처음 보는 Mac의 키는 받아 적고, 전에 본 것과 다르면 거부한다.
+        // 처음 보는 Mac의 키는 사용자에게 확인받고, 전에 본 것과 다르면 거부한다.
         "-o",
-        "StrictHostKeyChecking=accept-new",
+        "StrictHostKeyChecking=ask",
         "-o",
         "PreferredAuthentications=publickey,password,keyboard-interactive",
         "-o",
@@ -127,29 +127,72 @@ fn common_args(remote: &Remote, keep_dates: bool) -> Vec<String> {
 
 /// Mac에서 명령 하나를 실행하는 ssh 인자. (ssh는 포트 옵션이 소문자 `-p`다.)
 pub fn ssh_args(remote: &Remote, command: &str) -> Vec<String> {
-    let mut a: Vec<String> = [
-        "-T",
-        "-o",
-        "StrictHostKeyChecking=accept-new",
-        "-o",
+    let mut a = vec!["-T".to_string()];
+    push_ssh_options(&mut a, remote);
+    a.push("--".into());
+    a.push(remote.host.clone());
+    a.push(command.to_string());
+    a
+}
+
+/// Mac 안의 화면 공유 포트에 표준 입출력을 잇는 ssh 인자.
+/// 45초 동안 응답이 없으면 ssh가 연결을 끊는다.
+pub fn tunnel_args(remote: &Remote, screen_port: u16) -> Vec<String> {
+    let mut a: Vec<String> = ["-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "-W"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    a.push(format!("127.0.0.1:{screen_port}"));
+    push_ssh_options(&mut a, remote);
+    a.push("--".into());
+    a.push(remote.host.clone());
+    a
+}
+
+fn push_ssh_options(a: &mut Vec<String>, remote: &Remote) {
+    for option in [
+        "StrictHostKeyChecking=ask",
         "PreferredAuthentications=publickey,password,keyboard-interactive",
-        "-o",
         "NumberOfPasswordPrompts=1",
-        "-o",
         "ConnectTimeout=10",
-    ]
-    .iter()
-    .map(|s| s.to_string())
-    .collect();
+    ] {
+        a.push("-o".into());
+        a.push(option.into());
+    }
     a.push("-p".into());
     a.push(remote.port.to_string());
     if !remote.user.is_empty() {
         a.push("-o".into());
         a.push(format!("User={}", remote.user));
     }
-    a.push(remote.host.clone());
-    a.push(command.to_string());
-    a
+}
+
+/// 암호화 연결에 실패했을 때의 안내.
+pub fn explain_tunnel_error(stderr: &str) -> String {
+    let s = stderr.to_lowercase();
+    // Mac까지는 닿았지만 화면 공유 포트로 이어지지 않은 경우를 먼저 가린다.
+    if s.contains("administratively prohibited") {
+        return "Mac의 SSH 설정이 연결 전달을 막고 있습니다(AllowTcpForwarding).".into();
+    }
+    if s.contains("open failed") || s.contains("stdio forwarding failed") {
+        return "Mac에 로그인했지만 화면 공유가 꺼져 있습니다. Mac의 시스템 설정 → 일반 → 공유에서 \"화면 공유\"를 켜세요.".into();
+    }
+    explain_error(stderr).replace("전송하지 못했습니다.", "암호화 연결을 만들지 못했습니다.")
+}
+
+/// 처음 보는 Mac인지 묻는 질문인지.
+pub fn is_host_key_prompt(prompt: &str) -> bool {
+    let p = prompt.to_lowercase();
+    p.contains("yes/no") && !p.contains("password")
+}
+
+/// 질문에서 키 지문(`SHA256:…`)을 꺼낸다.
+pub fn host_key_fingerprint(prompt: &str) -> Option<&str> {
+    let rest = &prompt[prompt.find("SHA256:")?..];
+    let end = rest
+        .find(|c: char| !(c.is_ascii_alphanumeric() || "+/=:".contains(c)))
+        .unwrap_or(rest.len());
+    (end > "SHA256:".len()).then(|| &rest[..end])
 }
 
 const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -280,10 +323,12 @@ pub fn explain_error(stderr: &str) -> String {
         "Mac에서 원격 로그인이 꺼져 있습니다. Mac의 시스템 설정 → 일반 → 공유에서 \"원격 로그인\"을 켜세요."
     } else if s.contains("timed out") || s.contains("no route") || s.contains("unreachable") {
         "Mac에 닿지 않습니다. 네트워크와 주소를 확인하세요."
-    } else if s.contains("host key verification failed") || s.contains("identification has changed") {
+    } else if s.contains("identification has changed") {
         "이 주소의 Mac이 전에 접속한 것과 다릅니다. 같은 Mac이 맞다면 Windows의 사용자 폴더\\.ssh\\known_hosts 파일에서 이 주소의 줄을 지우고 다시 시도하세요."
+    } else if s.contains("host key verification failed") {
+        "이 Mac의 지문을 확인하지 않아 연결을 중단했습니다."
     } else if s.contains("permission denied") || s.contains("authentication") {
-        "로그인이 거부됐습니다. 사용자 이름은 Mac 계정의 짧은 이름(홈 폴더 이름)이어야 합니다. 화면 공유에는 전체 이름으로도 로그인되지만 파일 전송에는 짧은 이름이 필요합니다."
+        "로그인이 거부됐습니다. 사용자 이름은 Mac 계정의 짧은 이름(홈 폴더 이름)이어야 합니다. 화면 공유 자체는 전체 이름도 받지만 SSH(암호화 연결·파일 전송)에는 짧은 이름이 필요합니다."
     } else if s.contains("no such file") || s.contains("not a directory") {
         "경로를 찾을 수 없습니다. 파일이 옮겨졌거나 받을 폴더가 없습니다."
     } else if s.contains("no space") || s.contains("disk quota") {
@@ -333,7 +378,7 @@ mod tests {
         assert_eq!(&a[sep + 1..sep + 3], &files[..]);
         assert!(a.windows(2).any(|w| w[0] == "-o" && w[1] == "User=kim"));
         assert!(a.windows(2).any(|w| w[0] == "-P" && w[1] == "22"));
-        assert!(a.contains(&"StrictHostKeyChecking=accept-new".to_string()));
+        assert!(a.contains(&"StrictHostKeyChecking=ask".to_string()));
         // 공백이 있는 폴더: 구버전은 따옴표, 신버전은 그대로.
         let old = upload_args(&mac(), &files, "/Volumes/My Disk/in/", true);
         assert_eq!(old.last().unwrap(), "192.168.0.5:'/Volumes/My Disk/in/'");
@@ -414,6 +459,28 @@ mod tests {
     }
 
     #[test]
+    fn tunnel_arguments_and_errors() {
+        let a = tunnel_args(&mac(), 5901);
+        assert!(a.windows(2).any(|w| w[0] == "-W" && w[1] == "127.0.0.1:5901"));
+        assert!(a.contains(&"StrictHostKeyChecking=ask".to_string()));
+        assert_eq!(&a[a.len() - 2..], &["--".to_string(), "192.168.0.5".to_string()]);
+        let off = "channel 0: open failed: connect failed: Connection refused\nstdio forwarding failed";
+        assert!(explain_tunnel_error(off).contains("화면 공유가 꺼져"));
+        assert!(explain_tunnel_error("connect to host x port 22: Connection refused").contains("원격 로그인"));
+        assert!(explain_tunnel_error("open failed: administratively prohibited").contains("AllowTcpForwarding"));
+        assert!(explain_tunnel_error("").contains("암호화 연결"));
+    }
+
+    #[test]
+    fn host_key_prompts() {
+        let p = "The authenticity of host 'x' can't be established.\nED25519 key fingerprint is SHA256:Ab+/9.\nAre you sure you want to continue connecting (yes/no/[fingerprint])? ";
+        assert!(is_host_key_prompt(p));
+        assert_eq!(host_key_fingerprint(p), Some("SHA256:Ab+/9"));
+        assert!(!is_host_key_prompt("kim@x's password: "));
+        assert_eq!(host_key_fingerprint("SHA256:"), None);
+    }
+
+    #[test]
     fn ssh_arguments() {
         let a = ssh_args(&mac(), READ_CLIPBOARD_COMMAND);
         assert_eq!(&a[a.len() - 2..], &["192.168.0.5".to_string(), "env LC_CTYPE=UTF-8 pbpaste".to_string()]);
@@ -468,7 +535,8 @@ mod tests {
     fn error_hints() {
         assert!(explain_error("ssh: connect to host x port 22: Connection refused").contains("원격 로그인"));
         assert!(explain_error("kim@x: Permission denied (publickey,password).").contains("짧은 이름"));
-        assert!(explain_error("Host key verification failed.").contains("known_hosts"));
+        assert!(explain_error("REMOTE HOST IDENTIFICATION HAS CHANGED!\nHost key verification failed.").contains("known_hosts"));
+        assert!(explain_error("Host key verification failed.").contains("지문"));
         let e = explain_error("Warning: Permanently added 'x' to the list of known hosts.\nscp: /a: No such file or directory\n");
         assert!(e.contains("경로를 찾을 수 없습니다") && e.contains("No such file") && !e.contains("Permanently"));
         assert_eq!(explain_error(""), "전송하지 못했습니다.");

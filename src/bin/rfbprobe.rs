@@ -11,6 +11,8 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use screenshare_core::config::parse_target;
+use screenshare_core::transfer::{explain_tunnel_error, tunnel_args, Remote};
+use screenshare_core::tunnel;
 use screenshare_core::rfb::{self, ConnectOptions, EncodingPreset, Quality, ServerEvent};
 
 fn security_name(t: u8) -> &'static str {
@@ -48,6 +50,9 @@ fn run() -> Result<(), String> {
     let mut user = String::new();
     let mut quality = Quality::Full;
     let mut encodings = EncodingPreset::Auto;
+    let mut ssh = false;
+    let mut ssh_port = 22u16;
+    let mut ssh_options: Vec<String> = Vec::new();
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         let mut value = || {
@@ -64,6 +69,9 @@ fn run() -> Result<(), String> {
                     other => return Err(format!("알 수 없는 품질: {other}")),
                 }
             }
+            "--ssh" => ssh = true,
+            "--ssh-port" => ssh_port = value()?.parse().map_err(|_| "SSH 포트가 잘못되었습니다")?,
+            "--ssh-option" => ssh_options.extend(["-o".to_string(), value()?]),
             "--compat" => encodings = EncodingPreset::Compatible,
             a if a.starts_with("--") => return Err(format!("알 수 없는 옵션: {a}")),
             a => target = Some(a.to_string()),
@@ -72,9 +80,28 @@ fn run() -> Result<(), String> {
     let target = target.ok_or("사용법: rfbprobe <호스트[:포트]> [--snapshot out.png --user 이름]")?;
     let t = parse_target(&target).ok_or_else(|| format!("주소를 해석할 수 없습니다: {target}"))?;
 
+    let user = if user.is_empty() { t.username.clone().unwrap_or_default() } else { user };
+    // --ssh: 시스템의 ssh로 감싸서 접속한다(ssh 자체의 로그인은 키나 터미널 입력으로).
+    let tunnel = if ssh {
+        let remote = Remote { host: t.host.clone(), port: ssh_port, user: user.clone() };
+        let mut command = std::process::Command::new("ssh");
+        command.args(&ssh_options).args(tunnel_args(&remote, t.port));
+        Some(tunnel::open(command).map_err(|e| e.to_string())?)
+    } else {
+        None
+    };
+    let stream = || tunnel.as_ref().map(|t| t.stream.try_clone().expect("소켓 복제"));
+    let explain = |e: rfb::RfbError| match (&e, tunnel.as_ref().and_then(|t| t.failure())) {
+        (rfb::RfbError::Io(_), Some(text)) => explain_tunnel_error(&text),
+        _ => e.to_string(),
+    };
+
     let Some(path) = snapshot else {
-        let (version, types) =
-            rfb::probe(&t.host, t.port, Duration::from_secs(10)).map_err(|e| e.to_string())?;
+        let (version, types) = match stream() {
+            Some(s) => rfb::probe_over(s),
+            None => rfb::probe(&t.host, t.port, Duration::from_secs(10)),
+        }
+        .map_err(explain)?;
         println!("서버: {}:{}", t.host, t.port);
         println!("프로토콜 버전: {}.{:03}", version.0, version.1);
         println!("인증 방식:");
@@ -91,14 +118,18 @@ fn run() -> Result<(), String> {
     };
 
     let mut opts = ConnectOptions::new(t.host.clone(), t.port);
-    opts.username = if user.is_empty() { t.username.unwrap_or_default() } else { user };
+    opts.username = user;
     opts.password = read_password().map_err(|e| e.to_string())?;
     opts.quality = quality;
     opts.encodings = encodings;
     opts.cursor_updates = false;
 
     let started = Instant::now();
-    let (mut reader, writer, info) = rfb::connect(&opts).map_err(|e| e.to_string())?;
+    let (mut reader, writer, info) = match stream() {
+        Some(s) => rfb::connect_over(s, &opts),
+        None => rfb::connect(&opts),
+    }
+    .map_err(explain)?;
     println!("연결됨: \"{}\" {}x{}", info.name, info.width, info.height);
     println!(
         "프로토콜 {}.{:03}, 인증 유형 {} 사용 (제시: {:?})",

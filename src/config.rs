@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::keymap::{MacModifiers, ModifierLayout};
 use crate::rfb::{EncodingPreset, Quality, DEFAULT_PORT};
+use crate::transfer::Remote;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
@@ -37,9 +38,11 @@ pub struct Settings {
     pub upload_folder: String,
     /// Mac에서 받은 파일에 원본의 수정한 날짜를 유지한다. 끄면 받은 시각이 된다(고급).
     pub download_keep_dates: bool,
-    /// 파일 전송에 쓰는 SSH 포트(고급).
+    /// 화면 통신을 SSH로 암호화한다. 실패해도 암호화 없이 다시 연결하지 않는다.
+    pub use_ssh_tunnel: bool,
+    /// 암호화 연결·클립보드·파일 전송에 쓰는 SSH 포트(고급).
     pub ssh_port: u16,
-    /// 파일 전송에 쓸 Mac 계정의 짧은 이름. 비우면 화면 공유 로그인 이름을 쓴다(고급).
+    /// SSH에 쓸 Mac 계정의 짧은 이름. 비우면 화면 공유 로그인 이름을 쓴다(고급).
     pub ssh_user: String,
     /// 원격 커서 모양을 받아 로컬 커서로 표시한다(고급). 커서가 이상하면 끈다.
     pub remote_cursor: bool,
@@ -65,6 +68,7 @@ impl Default for Settings {
             wheel_speed: 5,
             upload_folder: "Downloads".into(),
             download_keep_dates: false,
+            use_ssh_tunnel: true,
             ssh_port: 22,
             ssh_user: String::new(),
             remote_cursor: true,
@@ -75,6 +79,16 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// SSH 접속 대상. 따로 정한 계정 이름이 없으면 화면 공유 로그인 이름을 쓴다.
+    pub fn ssh_remote(&self, host: &str, username: &str) -> Remote {
+        let user = self.ssh_user.trim();
+        Remote {
+            host: host.to_string(),
+            port: self.ssh_port,
+            user: if user.is_empty() { username } else { user }.to_string(),
+        }
+    }
+
     pub fn quality(&self) -> Quality {
         match self.quality.as_str() {
             "medium" => Quality::Medium,
@@ -272,7 +286,8 @@ pub fn parse_target(input: &str) -> Option<Target> {
         // 콜론이 없거나(이름·IPv4) 여러 개(대괄호 없는 IPv6)인 경우.
         (rest, DEFAULT_PORT)
     };
-    if host.is_empty() || host.chars().any(|c| c.is_whitespace()) {
+    // '-'로 시작하는 주소는 ssh가 옵션으로 읽을 수 있으므로 받지 않는다.
+    if host.is_empty() || host.starts_with('-') || host.chars().any(|c| c.is_whitespace()) {
         return None;
     }
     Some(Target {
@@ -318,6 +333,7 @@ mod tests {
         assert_eq!(parse_target("http://host"), None);
         assert_eq!(parse_target("host:99999"), None);
         assert_eq!(parse_target("bad host"), None);
+        assert_eq!(parse_target("vnc://-oProxyCommand=x"), None);
     }
 
     #[test]

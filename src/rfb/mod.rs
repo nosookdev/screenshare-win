@@ -43,6 +43,8 @@ pub enum RfbError {
     Protocol(String),
     /// 인증 실패 또는 자격 증명 부족.
     Auth(String),
+    /// SSH 암호화 연결을 만들지 못함.
+    Tunnel(String),
 }
 
 impl fmt::Display for RfbError {
@@ -60,7 +62,7 @@ impl fmt::Display for RfbError {
                 _ => write!(f, "네트워크 오류: {e}"),
             },
             RfbError::Protocol(m) => write!(f, "프로토콜 오류: {m}"),
-            RfbError::Auth(m) => write!(f, "{m}"),
+            RfbError::Auth(m) | RfbError::Tunnel(m) => write!(f, "{m}"),
         }
     }
 }
@@ -328,7 +330,11 @@ fn read_failure_reason(s: &mut impl Read) -> String {
 
 /// 서버의 보안 유형 목록만 조회한다(인증을 시도하지 않음).
 pub fn probe(host: &str, port: u16, timeout: Duration) -> Result<((u32, u32), Vec<u8>)> {
-    let mut s = open_socket(host, port, timeout)?;
+    probe_over(open_socket(host, port, timeout)?)
+}
+
+/// 이미 열린 연결로 `probe`를 수행한다.
+pub fn probe_over(mut s: TcpStream) -> Result<((u32, u32), Vec<u8>)> {
     let (version, types) = negotiate_version(&mut s)?;
     let _ = s.shutdown(Shutdown::Both);
     Ok((version, types))
@@ -361,6 +367,7 @@ fn open_socket(host: &str, port: u16, timeout: Duration) -> Result<TcpStream> {
 fn negotiate_version(s: &mut TcpStream) -> Result<((u32, u32), Vec<u8>)> {
     let mut line = [0u8; 12];
     s.read_exact(&mut line)?;
+    s.set_read_timeout(Some(Duration::from_secs(30)))?;
     let version = parse_version(&line)?;
     if version.0 != 3 || version.1 < 3 {
         return Err(RfbError::Protocol(format!(
@@ -398,31 +405,42 @@ fn negotiate_version(s: &mut TcpStream) -> Result<((u32, u32), Vec<u8>)> {
     Ok((version, types))
 }
 
+/// 인증 방식을 고른다. 입력한 자격 증명보다 약한 방식으로는 넘어가지 않는다.
+/// 가짜 서버가 "인증 없음"이나 쉽게 풀리는 VNC 인증을 내세워 접속을 받거나
+/// Mac 계정 암호를 얻어 내는 것을 막기 위해서다.
 fn choose_security(types: &[u8], opts: &ConnectOptions) -> Result<u8> {
     let has = |t: u8| types.contains(&t);
-    if has(SEC_NONE) {
-        return Ok(SEC_NONE);
-    }
-    if has(SEC_ARD) && !opts.username.is_empty() {
-        return Ok(SEC_ARD);
-    }
-    if has(SEC_VNC) && opts.username.is_empty() && !opts.password.is_empty() {
-        return Ok(SEC_VNC);
-    }
-    if has(SEC_ARD) && has(SEC_VNC) {
-        return Err(RfbError::Auth(
-            "Mac 사용자 이름과 암호를 입력하세요. (Mac에 VNC 전용 암호를 설정했다면 사용자 이름을 비우고 그 암호만 입력해도 됩니다.)".into(),
-        ));
-    }
-    if has(SEC_ARD) {
-        return Err(RfbError::Auth("Mac 사용자 이름과 암호를 입력하세요.".into()));
-    }
-    if has(SEC_VNC) {
-        if opts.password.is_empty() {
-            return Err(RfbError::Auth("VNC 암호를 입력하세요.".into()));
+    let fail = |m: &str| Err(RfbError::Auth(m.into()));
+    if !opts.username.is_empty() {
+        if has(SEC_ARD) {
+            return Ok(SEC_ARD);
         }
-        // 사용자 이름을 넣었지만 서버가 VNC 암호만 받는 경우.
-        return Ok(SEC_VNC);
+        if has(SEC_VNC) {
+            return fail("이 서버는 Mac 계정 로그인을 받지 않습니다. 계정 암호를 보호하려고 연결을 중단했습니다. VNC 전용 암호를 쓰는 서버라면 사용자 이름을 비우고 그 암호만 입력하세요.");
+        }
+    } else if !opts.password.is_empty() {
+        if has(SEC_VNC) {
+            return Ok(SEC_VNC);
+        }
+        if has(SEC_ARD) {
+            return fail("Mac 사용자 이름과 암호를 입력하세요.");
+        }
+    } else {
+        if has(SEC_NONE) {
+            return Ok(SEC_NONE);
+        }
+        if has(SEC_ARD) && has(SEC_VNC) {
+            return fail("Mac 사용자 이름과 암호를 입력하세요. (Mac에 VNC 전용 암호를 설정했다면 사용자 이름을 비우고 그 암호만 입력해도 됩니다.)");
+        }
+        if has(SEC_ARD) {
+            return fail("Mac 사용자 이름과 암호를 입력하세요.");
+        }
+        if has(SEC_VNC) {
+            return fail("VNC 암호를 입력하세요.");
+        }
+    }
+    if has(SEC_NONE) {
+        return fail("이 서버는 암호를 확인하지 않습니다. 접속하려던 Mac이 아닐 수 있어 연결을 중단했습니다. 의도한 서버라면 사용자 이름과 암호를 비우고 연결하세요.");
     }
     Err(RfbError::Auth(format!(
         "서버가 제시한 인증 방식({types:?})을 지원하지 않습니다."
@@ -497,30 +515,22 @@ fn authenticate(s: &mut TcpStream, kind: u8, version: (u32, u32), opts: &Connect
 
 /// 서버에 접속해 인증을 마치고 읽기/쓰기 핸들을 돌려준다.
 pub fn connect(opts: &ConnectOptions) -> Result<(Reader, Writer, ServerInfo)> {
-    let mut s = open_socket(&opts.host, opts.port, opts.connect_timeout)?;
+    connect_over(open_socket(&opts.host, opts.port, opts.connect_timeout)?, opts)
+}
+
+/// 이미 열린 연결(SSH 터널 등)로 인증을 마치고 읽기/쓰기 핸들을 돌려준다.
+/// 첫 응답까지의 제한 시간은 호출하는 쪽이 소켓에 정해 둔다.
+pub fn connect_over(
+    mut s: TcpStream,
+    opts: &ConnectOptions,
+) -> Result<(Reader, Writer, ServerInfo)> {
     let (version, security_types) = negotiate_version(&mut s)?;
 
-    let kind = if version.1 < 7 {
-        // 3.3에서는 서버가 유형을 정한다.
-        match security_types[0] {
-            SEC_NONE => SEC_NONE,
-            SEC_VNC => {
-                if opts.password.is_empty() {
-                    return Err(RfbError::Auth("VNC 암호를 입력하세요.".into()));
-                }
-                SEC_VNC
-            }
-            t => {
-                return Err(RfbError::Auth(format!(
-                    "서버가 제시한 인증 방식([{t}])을 지원하지 않습니다."
-                )))
-            }
-        }
-    } else {
-        let kind = choose_security(&security_types, opts)?;
+    let kind = choose_security(&security_types, opts)?;
+    if version.1 >= 7 {
+        // 3.3에서는 서버가 유형을 정하므로 고른 값을 보내지 않는다.
         s.write_all(&[kind])?;
-        kind
-    };
+    }
     if version.1 < 7 && kind == SEC_NONE {
         // 3.3의 무인증은 결과 메시지가 없다.
     } else {

@@ -1,9 +1,11 @@
 //! 연결 창과 설정 창.
 
+use std::net::{Shutdown, TcpStream};
 use std::path::Path;
 use std::ptr::null_mut;
+use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
@@ -19,9 +21,14 @@ use screenshare_core::config::{
     credential_key_for, format_target, parse_target, Config, SavedConnection, Settings,
 };
 use screenshare_core::keymap::ModifierLayout;
-use screenshare_core::rfb::{self, ConnectOptions, EncodingPreset, Quality, Reader, ServerInfo, Writer};
+use screenshare_core::rfb::{
+    self, ConnectOptions, EncodingPreset, Quality, Reader, RfbError, ServerInfo, Writer,
+};
+use screenshare_core::transfer::{explain_tunnel_error, tunnel_args, Remote};
+use screenshare_core::tunnel;
 
 use super::dialog::{self, DialogTemplate};
+use super::files;
 use super::{app_icon, cred, hinstance, message_box};
 
 /// 연결에 성공해 세션 창으로 넘길 것들.
@@ -34,6 +41,8 @@ pub struct SessionStart {
     pub host: String,
     pub username: String,
     pub password: String,
+    /// 화면 통신이 SSH로 암호화되어 있는지.
+    pub encrypted: bool,
 }
 
 const ID_LIST: i32 = 100;
@@ -71,6 +80,9 @@ struct State<'a> {
     connecting: bool,
     pending: Option<SavedConnection>,
     pending_password: String,
+    pending_encrypted: bool,
+    /// 진행 중인 SSH 연결. 취소하면 끊는다.
+    tunnel: Arc<Mutex<Option<TcpStream>>>,
     result: Option<SessionStart>,
 }
 
@@ -115,6 +127,8 @@ pub fn show(
         connecting: false,
         pending: None,
         pending_password: String::new(),
+        pending_encrypted: false,
+        tunnel: Arc::default(),
         result: None,
     };
     unsafe {
@@ -242,6 +256,46 @@ unsafe fn set_busy(dlg: HWND, busy: bool) {
     dialog::set_text(dlg, IDCANCEL, if busy { "취소" } else { "닫기" });
 }
 
+/// SSH로 감싼 연결을 만들고 그 위에서 화면 공유에 로그인한다.
+fn connect_encrypted(
+    remote: &Remote,
+    opts: &ConnectOptions,
+    slot: &Mutex<Option<TcpStream>>,
+) -> rfb::Result<(Reader, Writer, ServerInfo)> {
+    let mut command = files::prepared("ssh.exe", &opts.password).map_err(RfbError::Tunnel)?;
+    command.args(tunnel_args(remote, opts.port));
+    let tunnel = tunnel::open(command)
+        .map_err(|e| RfbError::Tunnel(format!("ssh를 실행하지 못했습니다: {e}")))?;
+    let stream = tunnel.stream.try_clone()?;
+    // 처음 보는 Mac이면 사용자가 지문을 확인하는 동안 기다려야 한다.
+    stream.set_read_timeout(Some(Duration::from_secs(180)))?;
+    stream.set_write_timeout(Some(Duration::from_secs(30)))?;
+    *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(stream.try_clone()?);
+    rfb::connect_over(stream, opts).map_err(|e| {
+        let _ = tunnel.stream.shutdown(Shutdown::Both);
+        match e {
+            // 통신이 끊긴 이유는 대개 ssh의 오류 출력에 있다.
+            RfbError::Io(io) => match tunnel.failure() {
+                Some(text) if !text.trim().is_empty() => {
+                    files::log(&format!("암호화 연결 실패: {}", text.trim().replace('\n', " / ")));
+                    RfbError::Tunnel(explain_tunnel_error(&text))
+                }
+                _ => RfbError::Io(io),
+            },
+            other => other,
+        }
+    })
+}
+
+/// 연결을 취소한다. 늦게 온 결과는 시도 번호로 걸러진다.
+fn abandon(st: &mut State) {
+    st.connecting = false;
+    st.attempt += 1;
+    if let Some(s) = st.tunnel.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        let _ = s.shutdown(Shutdown::Both);
+    }
+}
+
 unsafe fn begin_connect(dlg: HWND, st: &mut State) {
     let input = dialog::get_text(dlg, ID_HOST);
     let Some(target) = parse_target(&input) else {
@@ -271,6 +325,13 @@ unsafe fn begin_connect(dlg: HWND, st: &mut State) {
             dialog::set_checked(dlg, ID_SAVE, true);
         }
     }
+    let encrypted = st.config.settings.use_ssh_tunnel;
+    if encrypted && username.is_empty() {
+        dialog::set_text(dlg, ID_STATUS, "암호화 연결에는 Mac 사용자 이름과 암호가 필요합니다. VNC 암호만 쓰려면 설정에서 \"SSH로 암호화해서 연결\"을 끄세요.");
+        SetFocus(dialog::item(dlg, ID_USER));
+        return;
+    }
+    let remote = st.config.settings.ssh_remote(&target.host, &username);
     let mut opts = ConnectOptions::new(target.host.clone(), target.port);
     opts.username = username.clone();
     opts.password = password.clone();
@@ -286,19 +347,31 @@ unsafe fn begin_connect(dlg: HWND, st: &mut State) {
         last_used: now(),
     });
     st.pending_password = password;
+    st.pending_encrypted = encrypted;
+    st.tunnel = Arc::default();
+    let slot = st.tunnel.clone();
     st.attempt += 1;
     st.connecting = true;
     set_busy(dlg, true);
     dialog::set_text(
         dlg,
         ID_STATUS,
-        &format!("{}에 연결하는 중...", format_target(&target.host, target.port)),
+        &format!(
+            "{}에 {}연결하는 중...",
+            format_target(&target.host, target.port),
+            if encrypted { "암호화해서 " } else { "암호화 없이 " }
+        ),
     );
 
     let attempt = st.attempt;
     let hwnd = dlg as isize;
     thread::spawn(move || {
-        let outcome: Box<ConnectOutcome> = Box::new((attempt, rfb::connect(&opts)));
+        let result = if encrypted {
+            connect_encrypted(&remote, &opts, &slot)
+        } else {
+            rfb::connect(&opts)
+        };
+        let outcome: Box<ConnectOutcome> = Box::new((attempt, result));
         let raw = Box::into_raw(outcome);
         // 창이 이미 닫혔다면 결과를 직접 정리한다.
         if unsafe { PostMessageW(hwnd as HWND, WM_CONNECT_RESULT, 0, raw as LPARAM) } == 0 {
@@ -342,6 +415,7 @@ unsafe fn finish_connect(dlg: HWND, st: &mut State, outcome: Box<ConnectOutcome>
                 host,
                 username,
                 password,
+                encrypted: st.pending_encrypted,
             });
             EndDialog(dlg, 1);
         }
@@ -419,8 +493,7 @@ unsafe extern "system" fn connect_proc(dlg: HWND, msg: u32, wparam: WPARAM, lpar
                 }
                 IDCANCEL => {
                     if st.connecting {
-                        st.connecting = false;
-                        st.attempt += 1;
+                        abandon(st);
                         set_busy(dlg, false);
                         dialog::set_text(dlg, ID_STATUS, "연결을 취소했습니다.");
                     } else {
@@ -475,8 +548,7 @@ unsafe extern "system" fn connect_proc(dlg: HWND, msg: u32, wparam: WPARAM, lpar
         }
         WM_CLOSE => {
             if let Some(st) = state(dlg) {
-                st.connecting = false;
-                st.attempt += 1;
+                abandon(st);
             }
             EndDialog(dlg, 0);
             1
@@ -496,6 +568,7 @@ const ID_HANGUL: i32 = 206;
 const ID_CLIPBOARD: i32 = 207;
 const ID_VIEW_ONLY: i32 = 208;
 const ID_WHEEL: i32 = 209;
+const ID_ENCRYPT: i32 = 210;
 
 /// 설정 창의 휠 속도 목록: (표시 이름, 휠 한 칸에 보낼 스크롤 횟수).
 const WHEEL_SPEEDS: [(&str, u32); 5] = [
@@ -508,7 +581,7 @@ const WHEEL_SPEEDS: [(&str, u32); 5] = [
 
 /// 설정 창을 띄운다. 확인을 누르면 `settings`를 고치고 true.
 pub fn show_settings(owner: HWND, settings: &mut Settings) -> bool {
-    let mut t = DialogTemplate::new("설정", 250, 249, false);
+    let mut t = DialogTemplate::new("설정", 250, 264, false);
     t.group("화면", 7, 5, 236, 66);
     t.label("품질(&Q):", 0xFFFF, 15, 20, 50, 8);
     t.combo(ID_QUALITY as u16, 68, 18, 167, 80);
@@ -522,12 +595,13 @@ pub fn show_settings(owner: HWND, settings: &mut Settings) -> bool {
     t.checkbox("한글을 Windows 입력기로 조합해서 보내기 (권장)(&I)", ID_HANGUL as u16, 15, 124, 220, 10);
     t.label("휠 속도(&H):", 0xFFFF, 15, 142, 50, 8);
     t.combo(ID_WHEEL as u16, 68, 140, 167, 90);
-    t.group("기타", 7, 166, 236, 52);
+    t.group("연결과 기타", 7, 166, 236, 67);
     t.checkbox("클립보드 텍스트 자동 동기화(&C)", ID_CLIPBOARD as u16, 15, 180, 220, 10);
     t.checkbox("관찰 모드로 시작 (키보드·마우스를 보내지 않음)(&O)", ID_VIEW_ONLY as u16, 15, 195, 220, 10);
-    t.text(&format!("버전 {}", super::APP_VERSION), 0xFFFF, 9, 231, 120, 8);
-    t.button("확인", IDOK as u16, 139, 228, 50, 14, true);
-    t.button("취소", IDCANCEL as u16, 193, 228, 50, 14, false);
+    t.checkbox("SSH로 암호화해서 연결 (권장, Mac의 원격 로그인 필요)(&S)", ID_ENCRYPT as u16, 15, 210, 220, 10);
+    t.text(&format!("버전 {}", super::APP_VERSION), 0xFFFF, 9, 246, 120, 8);
+    t.button("확인", IDOK as u16, 139, 243, 50, 14, true);
+    t.button("취소", IDCANCEL as u16, 193, 243, 50, 14, false);
     unsafe {
         DialogBoxIndirectParamW(
             hinstance(),
@@ -594,6 +668,7 @@ unsafe extern "system" fn settings_proc(dlg: HWND, msg: u32, wparam: WPARAM, lpa
             add_items(dlg, ID_WHEEL, &names, nearest);
             dialog::set_checked(dlg, ID_CLIPBOARD, s.clipboard_sync);
             dialog::set_checked(dlg, ID_VIEW_ONLY, s.view_only);
+            dialog::set_checked(dlg, ID_ENCRYPT, s.use_ssh_tunnel);
             1
         }
         WM_COMMAND => match (wparam & 0xFFFF) as i32 {
@@ -628,6 +703,7 @@ unsafe extern "system" fn settings_proc(dlg: HWND, msg: u32, wparam: WPARAM, lpa
                 }
                 s.clipboard_sync = dialog::is_checked(dlg, ID_CLIPBOARD);
                 s.view_only = dialog::is_checked(dlg, ID_VIEW_ONLY);
+                s.use_ssh_tunnel = dialog::is_checked(dlg, ID_ENCRYPT);
                 EndDialog(dlg, 1);
                 1
             }
